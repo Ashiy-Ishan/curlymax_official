@@ -459,11 +459,17 @@ class Store extends ChangeNotifier {
 
   Future<void> deleteNote(String id) async {
     _requireSignIn();
-    await db
+    final identity = db.auth.currentUser!.id;
+    final deleted = await db
         .from('notes')
         .delete()
         .eq('id', id)
+        .eq('user_id', identity)
+        .select('id')
         .timeout(const Duration(seconds: 20));
+    if (deleted.isEmpty) {
+      throw StateError('This note was not deleted. Refresh your notes and sign in again if needed.');
+    }
   }
 
   Future<List<RecordData>> questions(String quiz) async {

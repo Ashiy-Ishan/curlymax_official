@@ -3,7 +3,7 @@
 - [x] Map source relationships with Graphify and inspect authentication, private data and publishing boundaries.
 - [x] Section 1: native Android Google account picker, email/guest welcome, first-use guide, notification permission and automatic topic registration after grant.
 - [x] Section 2: System/Light/Dark themes, bottom navigation, selected/all-channel search, YouTube/newest/oldest playlist order.
-- [x] Section 3: full-page private notes with autosave, checklist insertion, retry and unsaved-change protection.
+- [x] Section 3: full-page private notes with manual Save, visible dates, checklist insertion and unsaved-change protection.
 - [x] Section 4: Studio web/mobile/mac theme and guide; macOS package build script and preflight.
 - [x] Section 5: viewer/Studio analysis and tests, server function tests, local SQL fixtures, secret scan/history, Android debug APK and Studio web build.
 - [ ] Supply the public Google Web OAuth client ID and register Android OAuth certificate fingerprints; rebuild signed viewer and Studio builds.

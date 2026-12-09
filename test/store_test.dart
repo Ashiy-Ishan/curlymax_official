@@ -147,6 +147,19 @@ void main() {
     },
   );
 
+  test('Deleting a note reports when the server removed no owned row', () async {
+    await authenticate();
+    await expectLater(store.deleteNote('note-id'), throwsStateError);
+    expect(requests.single.url.queryParameters['id'], 'eq.note-id');
+    expect(requests.single.url.queryParameters['user_id'], 'eq.$userId');
+    respond = (request) async => http.Response(
+      '[{"id":"note-id"}]',
+      200,
+      headers: {'content-type': 'application/json'},
+    );
+    await store.deleteNote('note-id');
+  });
+
   test(
     'Quiz submission calls the grading RPC and returns its score verbatim',
     () async {

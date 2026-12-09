@@ -74,7 +74,7 @@ Add one valid key per question, then set the quiz to `published`. The database r
 
 Viewers submit only question-ID/option-index selections. The `submit_quiz` RPC validates, grades and creates the caller's attempt on the server. The app never calculates a score or downloads answer keys. Retries create separate attempts.
 
-Realtime refreshes an open app after publication. The catalog is also fetched on launch, resume and reconnect, with a recovery poll for missed events. Notes sync through Supabase and can be refreshed from another device. The full-page note editor autosaves while it is open and blocks exit on a failed save until the viewer retries or explicitly discards changes. Offline writes are not queued after the app closes.
+Realtime refreshes an open app after publication. The catalog is also fetched on launch, resume and reconnect, with a recovery poll for missed events. Notes sync through Supabase and can be refreshed from another device. The full-page note editor saves only when the viewer presses Save note, then shows the note immediately with its date. It asks before discarding unsaved changes. Offline writes are not queued after the app closes.
 
 Prefer unpublishing or setting channel/section `active=false` over deleting rows referenced by viewer notes or attempts.
 

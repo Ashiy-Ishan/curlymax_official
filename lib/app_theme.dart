@@ -20,37 +20,36 @@ ThemeData curlyTheme(Brightness brightness) {
   final dark = brightness == Brightness.dark;
   final scheme =
       ColorScheme.fromSeed(
-        seedColor: const Color(0xFF99C1DE),
+        seedColor: const Color(0xFF6D28D2),
         brightness: brightness,
       ).copyWith(
-        primary: dark ? const Color(0xFF99C1DE) : const Color(0xFF285578),
-        onPrimary: dark ? const Color(0xFF122D40) : Colors.white,
-        primaryContainer: const Color(0xFFBCD4E6),
-        onPrimaryContainer: const Color(0xFF162E40),
-        secondary: dark ? const Color(0xFFC5DEDD) : const Color(0xFF365F5D),
-        secondaryContainer: const Color(0xFFC5DEDD),
-        onSecondaryContainer: const Color(0xFF183837),
-        tertiary: dark ? const Color(0xFFFAD2E1) : const Color(0xFF7A4059),
-        tertiaryContainer: const Color(0xFFFDE2E4),
-        onTertiaryContainer: const Color(0xFF492234),
-        surface: dark ? const Color(0xFF121820) : const Color(0xFFFFF1E6),
-        onSurface: dark ? const Color(0xFFF0EFEB) : const Color(0xFF202C36),
+        primary: dark ? const Color(0xFFA78BFA) : const Color(0xFF6D28D2),
+        onPrimary: dark ? const Color(0xFF241544) : Colors.white,
+        primaryContainer: dark
+            ? const Color(0xFF43316C)
+            : const Color(0xFFEDE5FC),
+        onPrimaryContainer: dark
+            ? const Color(0xFFF0EAFE)
+            : const Color(0xFF351071),
+        secondary: dark ? const Color(0xFFCCBAFA) : const Color(0xFF5D4D86),
+        surface: dark ? const Color(0xFF16161F) : Colors.white,
+        onSurface: dark ? const Color(0xFFF6F3FC) : const Color(0xFF2A2B3F),
         onSurfaceVariant: dark
-            ? const Color(0xFFBCD4E6)
-            : const Color(0xFF4A5963),
+            ? const Color(0xFFC8C4D5)
+            : const Color(0xFF59596A),
         surfaceContainerLow: dark
-            ? const Color(0xFF1D2833)
-            : const Color(0xFFF0EFEB),
+            ? const Color(0xFF22222E)
+            : const Color(0xFFF6F7F9),
         surfaceContainer: dark
-            ? const Color(0xFF253442)
-            : const Color(0xFFDBE7E4),
+            ? const Color(0xFF2A2B3F)
+            : const Color(0xFFF1EFF7),
         surfaceContainerHigh: dark
-            ? const Color(0xFF2D3C48)
-            : const Color(0xFFD6E2E9),
-        outline: dark ? const Color(0xFF879CA8) : const Color(0xFF65737C),
+            ? const Color(0xFF33344A)
+            : const Color(0xFFEDE9F5),
+        outline: dark ? const Color(0xFF9996AD) : const Color(0xFF747386),
         outlineVariant: dark
-            ? const Color(0xFF425563)
-            : const Color(0xFFEDDCD2),
+            ? const Color(0xFF454358)
+            : const Color(0xFFDFDCE7),
       );
   return ThemeData(
     useMaterial3: true,

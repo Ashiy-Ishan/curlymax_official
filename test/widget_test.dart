@@ -3,20 +3,48 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:curlymax/main.dart';
+import 'package:curlymax/app_theme.dart';
 import 'package:curlymax/notifications.dart';
 import 'package:curlymax/store.dart';
 
 class NoteStore extends Store {
   NoteStore(super.prefs, {required super.client});
   final saved = <String>[];
+  int noteReads = 0;
   @override
-  Future<String> saveNote(String video, String body, {String? id, bool create = false}) async {
+  Future<List<RecordData>> notes(String video) async {
+    noteReads++;
+    return [];
+  }
+
+  @override
+  Future<String> saveNote(
+    String video,
+    String body, {
+    String? id,
+    bool create = false,
+  }) async {
     saved.add(body);
     return id!;
   }
 }
 
 void main() {
+  test('Learning theme uses the requested purple palette in both modes', () {
+    expect(
+      curlyTheme(Brightness.light).colorScheme.primary,
+      const Color(0xFF6D28D2),
+    );
+    expect(curlyTheme(Brightness.light).colorScheme.surface, Colors.white);
+    expect(
+      curlyTheme(Brightness.dark).colorScheme.primary,
+      const Color(0xFFA78BFA),
+    );
+    expect(
+      curlyTheme(Brightness.dark).colorScheme.surface,
+      const Color(0xFF16161F),
+    );
+  });
   test(
     'Channel logos prefer a manual override and fall back to the automatic YouTube logo',
     () {
@@ -206,41 +234,132 @@ void main() {
     expect(store.popularUploads('c').map((v) => v['id']), ['old', 'new']);
   });
 
-  test('Playlist defaults to YouTube positions and can sort by upload time', () {
-    final videos = [
-      {'id': 'new', 'youtube_published_at': '2024-01-01'},
-      {'id': 'old', 'youtube_published_at': '2020-01-01'},
-    ];
-    final membership = [
-      {'playlist_id': 'p', 'video_id': 'old', 'position': 0},
-      {'playlist_id': 'p', 'video_id': 'new', 'position': 1},
-    ];
-    sortPlaylistVideos(videos, membership, 'p', PlaylistOrder.youtube);
-    expect(videos.map((v) => v['id']), ['old', 'new']);
-    sortPlaylistVideos(videos, membership, 'p', PlaylistOrder.newest);
-    expect(videos.map((v) => v['id']), ['new', 'old']);
-    sortPlaylistVideos(videos, membership, 'p', PlaylistOrder.oldest);
-    expect(videos.map((v) => v['id']), ['old', 'new']);
-  });
+  test(
+    'Playlist defaults to YouTube positions and can sort by upload time',
+    () {
+      final videos = [
+        {'id': 'new', 'youtube_published_at': '2024-01-01'},
+        {'id': 'old', 'youtube_published_at': '2020-01-01'},
+      ];
+      final membership = [
+        {'playlist_id': 'p', 'video_id': 'old', 'position': 0},
+        {'playlist_id': 'p', 'video_id': 'new', 'position': 1},
+      ];
+      sortPlaylistVideos(videos, membership, 'p', PlaylistOrder.youtube);
+      expect(videos.map((v) => v['id']), ['old', 'new']);
+      sortPlaylistVideos(videos, membership, 'p', PlaylistOrder.newest);
+      expect(videos.map((v) => v['id']), ['new', 'old']);
+      sortPlaylistVideos(videos, membership, 'p', PlaylistOrder.oldest);
+      expect(videos.map((v) => v['id']), ['old', 'new']);
+    },
+  );
 
-  testWidgets('Welcome explains guest access and account benefits', (tester) async {
+  testWidgets('Welcome explains guest access and account benefits', (
+    tester,
+  ) async {
     var guest = false;
-    await tester.pumpWidget(MaterialApp(home: WelcomeScreen(onGuest: () => guest = true, onSignIn: () {})));
+    await tester.pumpWidget(
+      MaterialApp(
+        home: WelcomeScreen(onGuest: () => guest = true, onSignIn: () {}),
+      ),
+    );
     expect(find.textContaining('private notes across devices'), findsOneWidget);
     expect(find.text('Continue as guest'), findsOneWidget);
     await tester.tap(find.text('Continue as guest'));
     expect(guest, isTrue);
   });
 
-  testWidgets('Note editor autosaves checklist content with one stable ID', (tester) async {
-    final noteStore = NoteStore(await SharedPreferences.getInstance(), client: client);
-    await tester.pumpWidget(MaterialApp(home: NoteEditor(store: noteStore, video: 'v')));
+  testWidgets('Video shows its thumbnail until Play is tapped', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: VideoScreen(
+          store: store,
+          video: {
+            'id': 'v1',
+            'title': 'Learn something',
+            'youtube_id': 'abcdefghijk',
+            'description': 'A lesson',
+          },
+        ),
+      ),
+    );
+    final poster = find.byKey(const Key('video-poster'));
+    expect(poster, findsOneWidget);
+    expect(
+      (tester
+                  .widget<Image>(
+                    find.descendant(of: poster, matching: find.byType(Image)),
+                  )
+                  .image
+              as NetworkImage)
+          .url,
+      'https://i.ytimg.com/vi/abcdefghijk/hqdefault.jpg',
+    );
+    expect(find.text('Play video'), findsOneWidget);
+  });
+
+  testWidgets('Note editor saves only after tapping Save note', (tester) async {
+    final noteStore = NoteStore(
+      await SharedPreferences.getInstance(),
+      client: client,
+    );
+    RecordData? savedNote;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (context) => Scaffold(
+            body: TextButton(
+              onPressed: () async =>
+                  savedNote = await Navigator.push<RecordData>(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => NoteEditor(store: noteStore, video: 'v'),
+                    ),
+                  ),
+              child: const Text('Open note'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('Open note'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Checklist'));
     await tester.enterText(find.byType(TextField), '☐ Try this idea');
     await tester.pump(const Duration(milliseconds: 900));
     await tester.pump();
+    expect(noteStore.saved, isEmpty);
+    expect(find.text('Unsaved changes'), findsOneWidget);
+    await tester.tap(find.text('Save note'));
+    await tester.pumpAndSettle();
     expect(noteStore.saved, ['☐ Try this idea']);
-    expect(find.text('Saved to your account'), findsOneWidget);
+    expect(savedNote?['body'], '☐ Try this idea');
+    noteStore.dispose();
+  });
+
+  testWidgets('Saved note appears with its date without another fetch', (
+    tester,
+  ) async {
+    final noteStore = NoteStore(
+      await SharedPreferences.getInstance(),
+      client: client,
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: NotesPanel(store: noteStore, video: 'v'),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('New note'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'My thought');
+    await tester.tap(find.text('Save note'));
+    await tester.pumpAndSettle();
+    expect(find.text('My thought'), findsOneWidget);
+    expect(find.textContaining(RegExp(r'\d{4}')), findsWidgets);
+    expect(noteStore.noteReads, 1);
     noteStore.dispose();
   });
 
@@ -274,6 +393,11 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('Learn'));
       await tester.pumpAndSettle();
+      expect(
+        find.byKey(const Key('featured-playlist-carousel')),
+        findsOneWidget,
+      );
+      expect(find.widgetWithText(ChoiceChip, 'Learning'), findsOneWidget);
       expect(find.byType(CompactVideoCard), findsOneWidget);
       expect(find.text('Learn something'), findsOneWidget);
       final semantics = tester.ensureSemantics();
@@ -282,7 +406,7 @@ void main() {
         findsOneWidget,
       );
       semantics.dispose();
-      await tester.tap(find.text('Empty collection').first);
+      await tester.tap(find.widgetWithText(ChoiceChip, 'Empty collection'));
       await tester.pumpAndSettle();
       expect(find.text('This playlist is waiting for videos'), findsOneWidget);
       expect(find.byType(CompactVideoCard), findsNothing);

@@ -795,125 +795,39 @@ class _HomeState extends State<Home> {
                         Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            LayoutBuilder(
-                              builder: (context, constraints) => Wrap(
-                                spacing: 12,
-                                runSpacing: 12,
-                                children: channelPlaylists.map((p) {
-                                  final members = store.channelUploads(
-                                    selectedChannel,
-                                    playlistId: p['id'],
-                                  );
-                                  final cover = p['thumbnail_url'] as String?;
-                                  return SizedBox(
-                                    width: constraints.maxWidth >= 320
-                                        ? (constraints.maxWidth - 12) / 2
-                                        : constraints.maxWidth,
-                                    child: Semantics(
-                                      selected: p['id'] == selectedPlaylist,
-                                      button: true,
-                                      child: Card(
-                                        margin: EdgeInsets.zero,
-                                        clipBehavior: Clip.antiAlias,
-                                        shape: RoundedRectangleBorder(
-                                          borderRadius: BorderRadius.circular(
-                                            16,
-                                          ),
-                                          side: BorderSide(
-                                            color: p['id'] == selectedPlaylist
-                                                ? Theme.of(
-                                                    context,
-                                                  ).colorScheme.primary
-                                                : Theme.of(
-                                                    context,
-                                                  ).colorScheme.outlineVariant,
-                                            width: 2,
-                                          ),
-                                        ),
-                                        child: InkWell(
-                                          onTap: () => setState(
-                                            () => playlist = p['id'],
-                                          ),
-                                          child: Column(
-                                            crossAxisAlignment:
-                                                CrossAxisAlignment.start,
-                                            children: [
-                                              AspectRatio(
-                                                aspectRatio: 16 / 9,
-                                                child:
-                                                    cover != null &&
-                                                        cover.startsWith(
-                                                          'https://',
-                                                        )
-                                                    ? Image.network(
-                                                        cover,
-                                                        fit: BoxFit.cover,
-                                                        excludeFromSemantics:
-                                                            true,
-                                                        errorBuilder:
-                                                            (
-                                                              _,
-                                                              e,
-                                                              st,
-                                                            ) => const ColoredBox(
-                                                              color: Color(
-                                                                0xFF26331E,
-                                                              ),
-                                                              child: Icon(
-                                                                Icons
-                                                                    .playlist_play,
-                                                                color: accent,
-                                                                size: 40,
-                                                              ),
-                                                            ),
-                                                      )
-                                                    : const ColoredBox(
-                                                        color: Color(
-                                                          0xFF26331E,
-                                                        ),
-                                                        child: Icon(
-                                                          Icons.playlist_play,
-                                                          color: accent,
-                                                          size: 40,
-                                                        ),
-                                                      ),
-                                              ),
-                                              Padding(
-                                                padding: const EdgeInsets.all(
-                                                  12,
-                                                ),
-                                                child: Column(
-                                                  crossAxisAlignment:
-                                                      CrossAxisAlignment.start,
-                                                  children: [
-                                                    Text(
-                                                      p['title'] ?? 'Playlist',
-                                                      style: const TextStyle(
-                                                        fontWeight:
-                                                            FontWeight.w700,
-                                                      ),
-                                                    ),
-                                                    const SizedBox(height: 6),
-                                                    Text(
-                                                      '${members.length} videos',
-                                                      style: TextStyle(
-                                                        color: Theme.of(context)
-                                                            .colorScheme
-                                                            .onSurfaceVariant,
-                                                      ),
-                                                    ),
-                                                  ],
-                                                ),
-                                              ),
-                                            ],
-                                          ),
-                                        ),
-                                      ),
-                                    ),
-                                  );
-                                }).toList(),
+                            if (channelPlaylists.isNotEmpty) ...[
+                              FeaturedPlaylistCarousel(
+                                key: ValueKey(selectedChannel),
+                                playlists: channelPlaylists,
+                                store: store,
+                                channelId: selectedChannel,
                               ),
-                            ),
+                              const SizedBox(height: 16),
+                              SingleChildScrollView(
+                                scrollDirection: Axis.horizontal,
+                                child: Row(
+                                  children: channelPlaylists
+                                      .map(
+                                        (p) => Padding(
+                                          padding: const EdgeInsets.only(
+                                            right: 8,
+                                          ),
+                                          child: ChoiceChip(
+                                            label: Text(
+                                              p['title'] ?? 'Playlist',
+                                            ),
+                                            selected:
+                                                p['id'] == selectedPlaylist,
+                                            onSelected: (_) => setState(
+                                              () => playlist = p['id'],
+                                            ),
+                                          ),
+                                        ),
+                                      )
+                                      .toList(),
+                                ),
+                              ),
+                            ],
                             if (selectedPlaylist != null) ...[
                               const SizedBox(height: 24),
                               Text(
@@ -1117,6 +1031,342 @@ void sortPlaylistVideos(
           : Store.uploadTime(a).compareTo(Store.uploadTime(b)),
     );
   }
+}
+
+class FeaturedPlaylistCarousel extends StatefulWidget {
+  const FeaturedPlaylistCarousel({
+    super.key,
+    required this.playlists,
+    required this.store,
+    required this.channelId,
+  });
+  final List<RecordData> playlists;
+  final Store store;
+  final String? channelId;
+
+  @override
+  State<FeaturedPlaylistCarousel> createState() =>
+      _FeaturedPlaylistCarouselState();
+}
+
+class _FeaturedPlaylistCarouselState extends State<FeaturedPlaylistCarousel>
+    with WidgetsBindingObserver {
+  final pages = PageController(viewportFraction: .9);
+  Timer? timer;
+  int page = 0;
+  bool paused = false;
+  bool foreground = true;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    timer = Timer.periodic(const Duration(seconds: 5), (_) {
+      if (!mounted ||
+          !foreground ||
+          paused ||
+          MediaQuery.disableAnimationsOf(context) ||
+          widget.playlists.length < 2 ||
+          !pages.hasClients)
+        return;
+      pages.animateToPage(
+        (page + 1) % widget.playlists.length,
+        duration: const Duration(milliseconds: 350),
+        curve: Curves.easeInOut,
+      );
+    });
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    foreground = state == AppLifecycleState.resumed;
+  }
+
+  @override
+  void dispose() {
+    timer?.cancel();
+    WidgetsBinding.instance.removeObserver(this);
+    pages.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final color = Theme.of(context).colorScheme;
+    return Column(
+      key: const Key('featured-playlist-carousel'),
+      children: [
+        SizedBox(
+          height: 230,
+          child: PageView.builder(
+            controller: pages,
+            itemCount: widget.playlists.length,
+            onPageChanged: (index) => setState(() => page = index),
+            itemBuilder: (context, index) {
+              final playlist = widget.playlists[index];
+              final count = widget.store
+                  .channelUploads(widget.channelId, playlistId: playlist['id'])
+                  .length;
+              return Padding(
+                padding: const EdgeInsets.only(right: 10),
+                child: Card(
+                  clipBehavior: Clip.antiAlias,
+                  margin: EdgeInsets.zero,
+                  child: InkWell(
+                    onTap: () => Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => PlaylistDetailScreen(
+                          store: widget.store,
+                          playlist: playlist,
+                          channelId: widget.channelId,
+                        ),
+                      ),
+                    ),
+                    child: Semantics(
+                      button: true,
+                      label: 'Open ${playlist['title'] ?? 'playlist'} playlist',
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Expanded(child: PlaylistArtwork(playlist: playlist)),
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(14, 10, 14, 12),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  playlist['title'] ?? 'Playlist',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: Theme.of(
+                                    context,
+                                  ).textTheme.titleMedium,
+                                ),
+                                Text(
+                                  '$count videos',
+                                  style: TextStyle(
+                                    color: color.onSurfaceVariant,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
+        if (widget.playlists.length > 1)
+          Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              ...List.generate(
+                widget.playlists.length,
+                (index) => Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 3),
+                  child: CircleAvatar(
+                    radius: index == page ? 4 : 3,
+                    backgroundColor: index == page
+                        ? color.primary
+                        : color.outline,
+                  ),
+                ),
+              ),
+              IconButton(
+                tooltip: paused ? 'Resume carousel' : 'Pause carousel',
+                onPressed: () => setState(() => paused = !paused),
+                icon: Icon(paused ? Icons.play_arrow : Icons.pause),
+              ),
+            ],
+          ),
+      ],
+    );
+  }
+}
+
+class PlaylistArtwork extends StatelessWidget {
+  const PlaylistArtwork({super.key, required this.playlist});
+  final RecordData playlist;
+
+  @override
+  Widget build(BuildContext context) {
+    final cover = playlist['thumbnail_url'] as String?;
+    final fallback = ColoredBox(
+      color: Theme.of(context).colorScheme.primaryContainer,
+      child: Center(
+        child: Icon(
+          Icons.playlist_play_rounded,
+          color: Theme.of(context).colorScheme.onPrimaryContainer,
+          size: 48,
+        ),
+      ),
+    );
+    return cover != null && cover.startsWith('https://')
+        ? Image.network(
+            cover,
+            fit: BoxFit.cover,
+            width: double.infinity,
+            excludeFromSemantics: true,
+            errorBuilder: (_, _, _) => fallback,
+          )
+        : fallback;
+  }
+}
+
+class PlaylistDetailScreen extends StatefulWidget {
+  const PlaylistDetailScreen({
+    super.key,
+    required this.store,
+    required this.playlist,
+    required this.channelId,
+  });
+  final Store store;
+  final RecordData playlist;
+  final String? channelId;
+
+  @override
+  State<PlaylistDetailScreen> createState() => _PlaylistDetailScreenState();
+}
+
+class _PlaylistDetailScreenState extends State<PlaylistDetailScreen> {
+  final search = TextEditingController();
+  PlaylistOrder order = PlaylistOrder.youtube;
+
+  @override
+  void dispose() {
+    search.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AnimatedBuilder(
+    animation: widget.store,
+    builder: (context, _) {
+      final current =
+          widget.store.playlists
+              .where((p) => p['id'] == widget.playlist['id'])
+              .firstOrNull ??
+          widget.playlist;
+      final videos = widget.store.channelUploads(
+        widget.channelId,
+        playlistId: current['id'],
+      );
+      sortPlaylistVideos(
+        videos,
+        widget.store.playlistVideos,
+        current['id'],
+        order,
+      );
+      final query = search.text.trim().toLowerCase();
+      final visible = videos
+          .where(
+            (video) =>
+                query.isEmpty ||
+                '${video['title']} ${video['description'] ?? ''}'
+                    .toLowerCase()
+                    .contains(query),
+          )
+          .toList();
+      return Scaffold(
+        appBar: AppBar(title: Text(current['title'] ?? 'Playlist')),
+        body: SafeArea(
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 720),
+              child: ListView(
+                padding: const EdgeInsets.fromLTRB(20, 12, 20, 28),
+                children: [
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(18),
+                    child: AspectRatio(
+                      aspectRatio: 16 / 9,
+                      child: PlaylistArtwork(playlist: current),
+                    ),
+                  ),
+                  const SizedBox(height: 18),
+                  Text(
+                    current['title'] ?? 'Playlist',
+                    style: Theme.of(context).textTheme.headlineSmall,
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    '${videos.length} videos',
+                    style: TextStyle(
+                      color: Theme.of(context).colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                  if ('${current['description'] ?? ''}'.trim().isNotEmpty) ...[
+                    const SizedBox(height: 12),
+                    Text(current['description']),
+                  ],
+                  const SizedBox(height: 20),
+                  TextField(
+                    controller: search,
+                    onChanged: (_) => setState(() {}),
+                    decoration: const InputDecoration(
+                      labelText: 'Search this playlist',
+                      prefixIcon: Icon(Icons.search),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  DropdownButton<PlaylistOrder>(
+                    value: order,
+                    isExpanded: true,
+                    onChanged: (value) {
+                      if (value != null) setState(() => order = value);
+                    },
+                    items: const [
+                      DropdownMenuItem(
+                        value: PlaylistOrder.youtube,
+                        child: Text('YouTube playlist order'),
+                      ),
+                      DropdownMenuItem(
+                        value: PlaylistOrder.newest,
+                        child: Text('Newest first'),
+                      ),
+                      DropdownMenuItem(
+                        value: PlaylistOrder.oldest,
+                        child: Text('Oldest first'),
+                      ),
+                    ],
+                  ),
+                  if (visible.isEmpty)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 32),
+                      child: Text(
+                        videos.isEmpty
+                            ? 'This playlist is waiting for videos.'
+                            : 'No videos match your search.',
+                      ),
+                    ),
+                  ...visible.map(
+                    (video) => Padding(
+                      padding: const EdgeInsets.only(bottom: 10),
+                      child: CompactVideoCard(
+                        video: video,
+                        onTap: () => Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) =>
+                                VideoScreen(store: widget.store, video: video),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+    },
+  );
 }
 
 class SearchScreen extends StatefulWidget {
@@ -1672,7 +1922,7 @@ class _VideoScreenState extends State<VideoScreen> {
     try {
       player = YoutubePlayerController.fromVideoId(
         videoId: widget.video['youtube_id'],
-        autoPlay: false,
+        autoPlay: true,
         params: const YoutubePlayerParams(
           showControls: true,
           showFullscreenButton: true,
@@ -1705,20 +1955,54 @@ class _VideoScreenState extends State<VideoScreen> {
                 : AspectRatio(
                     aspectRatio: 16 / 9,
                     child: Material(
-                      color: const Color(0xFF1E2918),
+                      key: const Key('video-poster'),
+                      color: Theme.of(context).colorScheme.surfaceContainerHigh,
                       child: InkWell(
                         onTap: loadPlayer,
-                        child: const Center(
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
+                        child: Semantics(
+                          button: true,
+                          label: 'Play video',
+                          child: Stack(
+                            fit: StackFit.expand,
                             children: [
-                              Icon(
-                                Icons.play_circle_fill_rounded,
-                                size: 64,
-                                color: accent,
+                              Image.network(
+                                'https://i.ytimg.com/vi/${widget.video['youtube_id']}/hqdefault.jpg',
+                                fit: BoxFit.cover,
+                                excludeFromSemantics: true,
+                                errorBuilder: (_, _, _) => Center(
+                                  child: Icon(
+                                    Icons.video_library_outlined,
+                                    size: 48,
+                                    color: Theme.of(
+                                      context,
+                                    ).colorScheme.onSurfaceVariant,
+                                  ),
+                                ),
                               ),
-                              SizedBox(height: 8),
-                              Text('Load YouTube player'),
+                              const ColoredBox(color: Color(0x55000000)),
+                              Center(
+                                child: Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    const Icon(
+                                      Icons.play_circle_fill_rounded,
+                                      size: 64,
+                                      color: Colors.white,
+                                    ),
+                                    const SizedBox(height: 8),
+                                    Text(
+                                      'Play video',
+                                      style: Theme.of(context)
+                                          .textTheme
+                                          .titleMedium
+                                          ?.copyWith(
+                                            color: Colors.white,
+                                            fontWeight: FontWeight.w700,
+                                          ),
+                                    ),
+                                  ],
+                                ),
+                              ),
                             ],
                           ),
                         ),
@@ -2141,11 +2425,16 @@ class _NotesPanelState extends State<NotesPanel> {
     try {
       await widget.store.deleteNote(note['id']);
       if (mounted) reload();
-    } catch (_) {
+    } catch (error) {
       if (mounted) {
+        reload();
         notice(
           context,
-          'Note not deleted. Check your connection and try again.',
+          error is StateError
+              ? error.message.toString()
+              : error is PostgrestException
+              ? 'Note not deleted. Server error ${error.code ?? 'unknown'}. Please try again.'
+              : 'Note not deleted. Please try again.',
         );
       }
     } finally {
@@ -2155,14 +2444,23 @@ class _NotesPanelState extends State<NotesPanel> {
 
   Future<void> edit([RecordData? note]) async {
     if (saving) return;
-    await Navigator.push(
+    final saved = await Navigator.push<RecordData>(
       context,
-      MaterialPageRoute(
+      MaterialPageRoute<RecordData>(
         builder: (_) =>
             NoteEditor(store: widget.store, video: widget.video, note: note),
       ),
     );
-    if (mounted) reload();
+    if (!mounted || saved == null) return;
+    final current = await rows;
+    if (mounted) {
+      setState(() {
+        rows = Future.value([
+          saved,
+          ...current.where((item) => item['id'] != saved['id']),
+        ]);
+      });
+    }
   }
 
   @override
@@ -2228,6 +2526,13 @@ class _NotesPanelState extends State<NotesPanel> {
                                 n['body'],
                                 style: const TextStyle(height: 1.5),
                               ),
+                              if (DateTime.tryParse('${n['updated_at'] ?? ''}')
+                                  case final date?)
+                                Text(
+                                  MaterialLocalizations.of(
+                                    context,
+                                  ).formatCompactDate(date.toLocal()),
+                                ),
                               const SizedBox(height: 8),
                               Row(
                                 mainAxisAlignment: MainAxisAlignment.end,
@@ -2295,7 +2600,6 @@ class _NoteEditorState extends State<NoteEditor> {
   );
   late final noteId = widget.note?['id'] as String? ?? newNoteId();
   late bool creating = widget.note == null;
-  Timer? timer;
   Future<void>? activeSave;
   bool dirty = false;
   bool allowPop = false;
@@ -2304,7 +2608,6 @@ class _NoteEditorState extends State<NoteEditor> {
 
   @override
   void dispose() {
-    timer?.cancel();
     controller.dispose();
     super.dispose();
   }
@@ -2312,14 +2615,15 @@ class _NoteEditorState extends State<NoteEditor> {
   void changed() {
     dirty = true;
     setState(() => status = 'Unsaved changes');
-    timer?.cancel();
-    timer = Timer(const Duration(milliseconds: 800), () => save());
   }
 
   Future<void> save() async {
-    timer?.cancel();
     if (activeSave != null) await activeSave;
-    if (!dirty || controller.text.trim().isEmpty) return;
+    if (controller.text.trim().isEmpty) {
+      setState(() => status = 'Enter a note before saving');
+      return;
+    }
+    if (!dirty) return;
     final body = controller.text;
     final task = () async {
       setState(() => status = 'Saving…');
@@ -2333,15 +2637,29 @@ class _NoteEditorState extends State<NoteEditor> {
         creating = false;
         dirty = controller.text != body;
         if (mounted) {
-          setState(
-            () => status = dirty ? 'Unsaved changes' : 'Saved to your account',
-          );
+          setState(() {
+            status = dirty ? 'Unsaved changes' : 'Saved to your account';
+            if (!dirty) allowPop = true;
+          });
+          if (!dirty) {
+            Navigator.pop(context, <String, dynamic>{
+              ...?widget.note,
+              'id': noteId,
+              'video_id': widget.video,
+              'body': body.trim(),
+              'updated_at': DateTime.now().toUtc().toIso8601String(),
+            });
+          }
         }
-      } catch (_) {
+      } catch (error) {
         dirty = true;
         if (mounted) {
           setState(
-            () => status = 'Could not save · Check your connection and retry',
+            () => status = error is StateError
+                ? error.message.toString()
+                : error is PostgrestException
+                ? 'Could not save · Server error ${error.code ?? 'unknown'}'
+                : 'Could not save · Please try again',
           );
         }
       }
@@ -2349,22 +2667,21 @@ class _NoteEditorState extends State<NoteEditor> {
     activeSave = task;
     await task;
     activeSave = null;
-    if (dirty && status == 'Unsaved changes' && mounted) {
-      timer = Timer(const Duration(milliseconds: 800), () => save());
-    }
   }
 
   Future<void> close() async {
     if (closing) return;
     closing = true;
-    await save();
+    if (activeSave != null) await activeSave;
     if (!mounted) return;
     if (dirty && controller.text.trim().isNotEmpty) {
       final discard = await showDialog<bool>(
         context: context,
         builder: (dialogContext) => AlertDialog(
           title: const Text('This note is not saved'),
-          content: const Text('Retry saving or discard these changes?'),
+          content: const Text(
+            'Press Save note to keep it, or discard these changes.',
+          ),
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(dialogContext, false),
@@ -2416,13 +2733,7 @@ class _NoteEditorState extends State<NoteEditor> {
           onPressed: close,
         ),
         title: Text(widget.note == null ? 'New note' : 'Your note'),
-        actions: [
-          IconButton(
-            tooltip: 'Save now',
-            icon: const Icon(Icons.cloud_done_outlined),
-            onPressed: save,
-          ),
-        ],
+        actions: [TextButton(onPressed: save, child: const Text('Save note'))],
       ),
       body: SafeArea(
         child: Padding(
@@ -2530,10 +2841,22 @@ class _AllNotesScreenState extends State<AllNotesScreen> {
             return Card(
               child: ListTile(
                 title: Text(video?['title'] ?? 'Video note'),
-                subtitle: Text(
-                  '${note['body']}',
-                  maxLines: 3,
-                  overflow: TextOverflow.ellipsis,
+                subtitle: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      '${note['body']}',
+                      maxLines: 3,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    if (DateTime.tryParse('${note['updated_at'] ?? ''}')
+                        case final date?)
+                      Text(
+                        MaterialLocalizations.of(
+                          context,
+                        ).formatCompactDate(date.toLocal()),
+                      ),
+                  ],
                 ),
                 trailing: const Icon(Icons.chevron_right),
                 onTap: video == null
