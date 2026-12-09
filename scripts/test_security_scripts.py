@@ -90,6 +90,20 @@ class ScriptSecurityTests(unittest.TestCase):
                     self.assertNotIn('Traceback', result.stderr)
                     self.assertNotIn('synthetic', result.stderr)
 
+    def test_dashboard_rejects_supabase_url_with_credentials_before_flutter(self):
+        dashboard = self.root / 'dashboard'
+        (dashboard / 'scripts').mkdir(parents=True)
+        shutil.copy2(SOURCE.parent / 'dashboard/scripts/run.py', dashboard / 'scripts/run.py')
+        (dashboard / 'config.json').write_text(json.dumps({
+            'SUPABASE_URL': 'https://user:password@example.supabase.co',
+            'SUPABASE_PUBLISHABLE_KEY': 'sb_publishable_synthetic_public_value',
+        }))
+        result = subprocess.run([sys.executable, str(dashboard / 'scripts/run.py')],
+                                capture_output=True, text=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('HTTPS Supabase origin', result.stderr)
+        self.assertNotIn('Traceback', result.stderr)
+
 
 if __name__ == '__main__':
     unittest.main()

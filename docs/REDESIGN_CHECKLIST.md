@@ -10,7 +10,27 @@
 - [ ] Install full Xcode, build and test the unsigned local macOS `.pkg`; sign and notarize before public Mac distribution.
 - [ ] Verify live sign-in, notification receipt/taps, external policy URLs and a Play installed release on physical devices.
 
-Light surfaces use the supplied pastel palette with dark text. Dark surfaces use
-`#121820` / `#1D2833`, blue `#99C1DE`, cyan `#C5DEDD`, pink `#FAD2E1`, and text `#F0EFEB`.
+The current learning theme uses purple `#6D28D2` on white in light mode and
+neon lime `#CEFF5E` on OLED `#0A0D08` in dark mode. System/Light/Dark remains user-selectable.
 Guests retain published video access; notes and quizzes require authentication.
 Studio remains owner-only. No migration or destructive live-data operation is planned.
+
+The viewer navigation now keeps Home, Videos, Quizzes and Settings in one tab
+shell. Channel, section and playlist choices survive tab changes; catalog tab
+scroll positions use page storage. Quizzes stay linked to their video and keep
+the existing sign-in destination. Settings groups profile, notifications,
+appearance, cache refresh, notes, account controls and creator information.
+
+## Learning experience update
+
+- [x] Video detail shows the YouTube thumbnail before Play; the embedded player is created only after the tap.
+- [x] Featured playlists use catalog artwork and descriptions, five-second paging, direct pagination, subtle card transitions, manual pause/resume, lifecycle and reduced-motion guards.
+- [x] Playlist chips include All and filter the selected channel without following carousel motion.
+- [x] Playlist detail shows artwork, description, real video count, Start learning, playlist search and YouTube/newest/oldest order.
+- [x] Start learning opens the first published video in YouTube playlist order; no progress or duration values are invented.
+- [x] Home content is width-limited on tablets and has a 320dp, large-text layout test.
+- [x] Flutter analysis, widget suite, configured debug APK, signed release AAB and ABI-specific release APK builds.
+- [x] Versioned this UI release as 1.0.1+9; Play bundle and release APKs rebuilt with the local upload key.
+- [x] Installed the configured debug APK on the connected Samsung; checked Home, featured playlists, playlist detail, video thumbnail before Play, and embedded YouTube playback after Play.
+- [ ] Review large-text, TalkBack, landscape and offline rendering on physical devices before Play submission.
+- [ ] Test the signed release through Play internal or closed testing; the debug-installed build does not validate Play App Signing or release Google OAuth.

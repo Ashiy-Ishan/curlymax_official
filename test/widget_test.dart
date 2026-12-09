@@ -30,7 +30,7 @@ class NoteStore extends Store {
 }
 
 void main() {
-  test('Learning theme uses the requested purple palette in both modes', () {
+  test('Learning theme keeps light purple and uses OLED lime in dark mode', () {
     expect(
       curlyTheme(Brightness.light).colorScheme.primary,
       const Color(0xFF6D28D2),
@@ -38,12 +38,16 @@ void main() {
     expect(curlyTheme(Brightness.light).colorScheme.surface, Colors.white);
     expect(
       curlyTheme(Brightness.dark).colorScheme.primary,
-      const Color(0xFFA78BFA),
+      const Color(0xFFCEFF5E),
     );
     expect(
       curlyTheme(Brightness.dark).colorScheme.surface,
-      const Color(0xFF16161F),
+      const Color(0xFF0A0D08),
     );
+  });
+  test('Playlist counts read naturally', () {
+    expect(videoCountLabel(1), '1 video');
+    expect(videoCountLabel(2), '2 videos');
   });
   test(
     'Channel logos prefer a manual override and fall back to the automatic YouTube logo',
@@ -391,13 +395,15 @@ void main() {
       ];
       await tester.pumpWidget(home());
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Learn'));
+      await tester.tap(find.text('Videos'));
       await tester.pumpAndSettle();
       expect(
         find.byKey(const Key('featured-playlist-carousel')),
         findsOneWidget,
       );
       expect(find.widgetWithText(ChoiceChip, 'Learning'), findsOneWidget);
+      await tester.drag(find.byType(CustomScrollView), const Offset(0, -400));
+      await tester.pumpAndSettle();
       expect(find.byType(CompactVideoCard), findsOneWidget);
       expect(find.text('Learn something'), findsOneWidget);
       final semantics = tester.ensureSemantics();
@@ -406,10 +412,22 @@ void main() {
         findsOneWidget,
       );
       semantics.dispose();
+      await tester.ensureVisible(
+        find.widgetWithText(ChoiceChip, 'Empty collection'),
+      );
       await tester.tap(find.widgetWithText(ChoiceChip, 'Empty collection'));
       await tester.pumpAndSettle();
       expect(find.text('This playlist is waiting for videos'), findsOneWidget);
       expect(find.byType(CompactVideoCard), findsNothing);
+      await tester.tap(find.text('Settings').last);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Videos').last);
+      await tester.pumpAndSettle();
+      expect(find.text('This playlist is waiting for videos'), findsOneWidget);
+      await tester.ensureVisible(find.widgetWithText(ChoiceChip, 'All'));
+      await tester.tap(find.widgetWithText(ChoiceChip, 'All'));
+      await tester.pumpAndSettle();
+      expect(find.text('Learn something'), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
   );
@@ -419,10 +437,185 @@ void main() {
   ) async {
     await tester.pumpWidget(home());
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Learn'));
+    await tester.tap(find.text('Videos'));
     await tester.pumpAndSettle();
     expect(find.text('No playlists yet'), findsOneWidget);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Playlist detail searches only its own videos', (tester) async {
+    store.playlists = [
+      {
+        'id': 'p',
+        'channel_id': 'c',
+        'title': 'Flutter lessons',
+        'description': 'Learn Flutter',
+      },
+    ];
+    store.videos = [
+      {
+        'id': 'v1',
+        'channel_id': 'c',
+        'title': 'Widgets',
+        'youtube_id': 'abcdefghijk',
+      },
+      {
+        'id': 'v2',
+        'channel_id': 'c',
+        'title': 'Layouts',
+        'youtube_id': 'abcdefghijl',
+      },
+    ];
+    store.playlistVideos = [
+      {'playlist_id': 'p', 'video_id': 'v1', 'position': 0},
+      {'playlist_id': 'p', 'video_id': 'v2', 'position': 1},
+    ];
+    await tester.pumpWidget(
+      MaterialApp(
+        home: PlaylistDetailScreen(
+          store: store,
+          playlist: store.playlists.first,
+          channelId: 'c',
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('2 videos'), findsOneWidget);
+    await tester.drag(find.byType(ListView), const Offset(0, -350));
+    await tester.pumpAndSettle();
+    expect(find.text('Widgets'), findsOneWidget);
+    expect(find.text('Layouts'), findsOneWidget);
+    await tester.enterText(find.byType(TextField), 'widgets');
+    await tester.pumpAndSettle();
+    expect(find.text('Widgets'), findsOneWidget);
+    expect(find.text('Layouts'), findsNothing);
+  });
+  testWidgets(
+    'Carousel indicators open a page without changing the selected filter',
+    (tester) async {
+      store.playlists = [
+        {'id': 'p1', 'channel_id': 'c', 'title': 'First'},
+        {'id': 'p2', 'channel_id': 'c', 'title': 'Second'},
+      ];
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: FeaturedPlaylistCarousel(
+              playlists: store.playlists,
+              store: store,
+              channelId: 'c',
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.byTooltip('Show playlist 2'));
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<PageView>(find.byType(PageView)).controller!.page,
+        1,
+      );
+      expect(find.byTooltip('Resume carousel'), findsOneWidget);
+      await tester.tap(find.byTooltip('Resume carousel'));
+      await tester.pump();
+      expect(find.byTooltip('Pause carousel'), findsOneWidget);
+    },
+  );
+  testWidgets(
+    'Start learning opens the first video in YouTube playlist order',
+    (tester) async {
+      final playlist = {'id': 'p', 'channel_id': 'c', 'title': 'Course'};
+      store.playlists = [playlist];
+      store.videos = [
+        {
+          'id': 'new',
+          'channel_id': 'c',
+          'title': 'Second lesson',
+          'description': '',
+          'youtube_id': 'abcdefghijk',
+        },
+        {
+          'id': 'old',
+          'channel_id': 'c',
+          'title': 'First lesson',
+          'description': '',
+          'youtube_id': 'abcdefghijl',
+        },
+      ];
+      store.playlistVideos = [
+        {'playlist_id': 'p', 'video_id': 'old', 'position': 0},
+        {'playlist_id': 'p', 'video_id': 'new', 'position': 1},
+      ];
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: FeaturedPlaylistCarousel(
+              playlists: store.playlists,
+              store: store,
+              channelId: 'c',
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('Start learning'));
+      await tester.pumpAndSettle();
+      expect(find.text('First lesson'), findsOneWidget);
+    },
+  );
+  testWidgets('Playlist carousel fits a narrow phone with large text', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(320, 700);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    store.playlists = [
+      {
+        'id': 'p',
+        'channel_id': 'c',
+        'title': 'A long learning playlist title',
+        'description': 'An introduction with many lessons',
+      },
+    ];
+    await tester.pumpWidget(
+      MaterialApp(
+        home: MediaQuery(
+          data: const MediaQueryData(textScaler: TextScaler.linear(2)),
+          child: Scaffold(
+            body: FeaturedPlaylistCarousel(
+              playlists: store.playlists,
+              store: store,
+              channelId: 'c',
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+  });
+  testWidgets('Home content stays readable on a wide tablet', (tester) async {
+    tester.view.physicalSize = const Size(1200, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    store.channels = [
+      {'id': 'c', 'name': 'Channel'},
+    ];
+    store.videos = [
+      {
+        'id': 'v',
+        'channel_id': 'c',
+        'title': 'Wide lesson',
+        'description': '',
+        'youtube_id': 'abcdefghijk',
+      },
+    ];
+    await tester.pumpWidget(home());
+    await tester.pumpAndSettle();
+    expect(
+      tester.getSize(find.byType(VideoCard)).width,
+      lessThanOrEqualTo(850),
+    );
   });
   testWidgets(
     'Compact video remains readable at large text on a narrow phone',
@@ -499,6 +692,82 @@ void main() {
     await tester.pumpWidget(home());
     await tester.pumpAndSettle();
     expect(find.text('@active'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Four tabs keep selection and offer quizzes and settings', (
+    tester,
+  ) async {
+    store.channels = [
+      {'id': 'c', 'name': 'Channel', 'handle': '@channel'},
+    ];
+    store.videos = [
+      {
+        'id': 'v',
+        'channel_id': 'c',
+        'title': 'Flutter basics',
+        'description': 'A Flutter lesson',
+        'youtube_id': 'abcdefghijk',
+        'published_at': '2024-01-01',
+      },
+    ];
+    store.quizzes = [
+      {'id': 'q', 'video_id': 'v', 'title': 'Check your Flutter knowledge'},
+    ];
+    await tester.pumpWidget(home());
+    await tester.pumpAndSettle();
+    expect(find.byType(NavigationBar), findsOneWidget);
+    await tester.tap(find.text('Quizzes').last);
+    await tester.pumpAndSettle();
+    expect(find.text('Check your Flutter knowledge'), findsOneWidget);
+    expect(
+      tester.widget<NavigationBar>(find.byType(NavigationBar)).selectedIndex,
+      2,
+    );
+    await tester.tap(find.text('Check your Flutter knowledge'));
+    await tester.pumpAndSettle();
+    expect(find.text('Sign in to CURLYmax'), findsOneWidget);
+    expect(store.pending?['item_id'], 'q');
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Settings').last);
+    await tester.pumpAndSettle();
+    expect(find.text('Refresh catalog'), findsOneWidget);
+    expect(
+      tester.widget<NavigationBar>(find.byType(NavigationBar)).selectedIndex,
+      3,
+    );
+    await tester.tap(find.text('Home').last);
+    await tester.pumpAndSettle();
+    expect(find.text('Your next idea starts here.'), findsOneWidget);
+    expect(
+      tester.widget<NavigationBar>(find.byType(NavigationBar)).selectedIndex,
+      0,
+    );
+  });
+
+  testWidgets('Navigation remains usable on a narrow phone with large text', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(320, 700);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: curlyTheme(Brightness.dark),
+        home: MediaQuery(
+          data: const MediaQueryData(textScaler: TextScaler.linear(2)),
+          child: Home(store: store, notifications: notifications),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Settings').last);
+    await tester.pumpAndSettle();
+    expect(find.byType(NavigationDestination), findsNWidgets(4));
     expect(tester.takeException(), isNull);
   });
 }

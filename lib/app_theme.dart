@@ -20,35 +20,35 @@ ThemeData curlyTheme(Brightness brightness) {
   final dark = brightness == Brightness.dark;
   final scheme =
       ColorScheme.fromSeed(
-        seedColor: const Color(0xFF6D28D2),
+        seedColor: dark ? const Color(0xFFCEFF5E) : const Color(0xFF6D28D2),
         brightness: brightness,
       ).copyWith(
-        primary: dark ? const Color(0xFFA78BFA) : const Color(0xFF6D28D2),
-        onPrimary: dark ? const Color(0xFF241544) : Colors.white,
+        primary: dark ? const Color(0xFFCEFF5E) : const Color(0xFF6D28D2),
+        onPrimary: dark ? const Color(0xFF11180E) : Colors.white,
         primaryContainer: dark
-            ? const Color(0xFF43316C)
+            ? const Color(0xFF33481F)
             : const Color(0xFFEDE5FC),
         onPrimaryContainer: dark
-            ? const Color(0xFFF0EAFE)
+            ? const Color(0xFFE9FFC5)
             : const Color(0xFF351071),
-        secondary: dark ? const Color(0xFFCCBAFA) : const Color(0xFF5D4D86),
-        surface: dark ? const Color(0xFF16161F) : Colors.white,
-        onSurface: dark ? const Color(0xFFF6F3FC) : const Color(0xFF2A2B3F),
+        secondary: dark ? const Color(0xFFB5D38A) : const Color(0xFF5D4D86),
+        surface: dark ? const Color(0xFF0A0D08) : Colors.white,
+        onSurface: dark ? Colors.white : const Color(0xFF2A2B3F),
         onSurfaceVariant: dark
-            ? const Color(0xFFC8C4D5)
+            ? const Color(0xFF9AA396)
             : const Color(0xFF59596A),
         surfaceContainerLow: dark
-            ? const Color(0xFF22222E)
+            ? const Color(0xFF161B13)
             : const Color(0xFFF6F7F9),
         surfaceContainer: dark
-            ? const Color(0xFF2A2B3F)
+            ? const Color(0xFF1C2318)
             : const Color(0xFFF1EFF7),
         surfaceContainerHigh: dark
-            ? const Color(0xFF33344A)
+            ? const Color(0xFF252E20)
             : const Color(0xFFEDE9F5),
-        outline: dark ? const Color(0xFF9996AD) : const Color(0xFF747386),
+        outline: dark ? const Color(0xFF9AA396) : const Color(0xFF747386),
         outlineVariant: dark
-            ? const Color(0xFF454358)
+            ? const Color(0xFF262D22)
             : const Color(0xFFDFDCE7),
       );
   return ThemeData(
@@ -59,10 +59,34 @@ ThemeData curlyTheme(Brightness brightness) {
       backgroundColor: scheme.surface,
       surfaceTintColor: Colors.transparent,
     ),
+    navigationBarTheme: NavigationBarThemeData(
+      backgroundColor: dark ? const Color(0xFF11180E) : scheme.surface,
+      indicatorColor: scheme.primaryContainer,
+      iconTheme: WidgetStateProperty.resolveWith(
+        (states) => IconThemeData(
+          color: states.contains(WidgetState.selected)
+              ? scheme.primary
+              : scheme.onSurfaceVariant,
+        ),
+      ),
+      labelTextStyle: WidgetStateProperty.resolveWith(
+        (states) => TextStyle(
+          color: states.contains(WidgetState.selected)
+              ? scheme.primary
+              : scheme.onSurfaceVariant,
+          fontWeight: states.contains(WidgetState.selected)
+              ? FontWeight.w700
+              : FontWeight.w500,
+        ),
+      ),
+    ),
     cardTheme: CardThemeData(
       color: scheme.surfaceContainerLow,
       elevation: 0,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(20),
+        side: BorderSide(color: scheme.outlineVariant),
+      ),
     ),
     inputDecorationTheme: InputDecorationTheme(
       filled: true,

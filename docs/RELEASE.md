@@ -1,6 +1,6 @@
 # Android release guide
 
-The viewer source is CURLYmax 1.0.0. Rebuild signed artifacts after any source change; files already in `artifacts/` may be older. Builds are release candidates for testing, not evidence of Play approval or completed device validation.
+The viewer source is CURLYmax 1.0.1. Rebuild signed artifacts after any source change; files already in `artifacts/` may be older. Builds are release candidates for testing, not evidence of Play approval or completed device validation.
 
 ## Files to distribute
 
@@ -11,6 +11,8 @@ The viewer source is CURLYmax 1.0.0. Rebuild signed artifacts after any source c
 - `CURLYmax-source.zip`: sanitized source, rebuilt separately by the packaging script.
 
 The bundle version code comes from `pubspec.yaml`; each subsequent Play upload must use a higher code. Split APKs have ABI offsets. Do not mix sideloaded ABI builds and Play upgrades without checking version codes and signing certificates.
+
+The current local 1.0.1+9 outputs are in `artifacts/1.0.1-build9/`, with `SHA256SUMS`. This folder is ignored by Git. The arm64 APK is for modern physical phones; the AAB is for Play Console. Check Play Console's highest existing version code before uploading the bundle.
 
 ## Build again
 

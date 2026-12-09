@@ -38,10 +38,17 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      expect(find.text('Who am I'), findsOneWidget);
       expect(find.text('viewer@example.test'), findsOneWidget);
       expect(find.text('Log out'), findsOneWidget);
-      await tester.ensureVisible(find.text('Clear all my data'));
+      await tester.tap(find.text('Log out'));
+      await tester.pumpAndSettle();
+      expect(find.text('Log out of CURLYmax?'), findsOneWidget);
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect(store.signedIn, isTrue);
+      await tester.scrollUntilVisible(find.text('Who am I'), 300);
+      expect(find.text('Who am I'), findsOneWidget);
+      await tester.scrollUntilVisible(find.text('Clear all my data'), 300);
       await tester.pumpAndSettle();
       await tester.tap(find.text('Clear all my data'));
       await tester.pumpAndSettle();
@@ -56,7 +63,7 @@ void main() {
       await tester.tap(find.text('Cancel'));
       await tester.pumpAndSettle();
       expect(store.deletions, 0);
-      await tester.ensureVisible(find.text('Clear all my data'));
+      await tester.scrollUntilVisible(find.text('Clear all my data'), 300);
       await tester.pumpAndSettle();
       await tester.tap(find.text('Clear all my data'));
       await tester.pumpAndSettle();
@@ -66,6 +73,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(store.deletions, 1);
       expect(store.signedIn, isFalse);
+      await tester.scrollUntilVisible(find.text('Guest viewer'), -300);
       expect(find.text('Guest viewer'), findsOneWidget);
     },
   );
