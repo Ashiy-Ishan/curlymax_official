@@ -9,6 +9,7 @@ class AccountStore extends Store {
   AccountStore(super.prefs);
   bool authenticated = true;
   int deletions = 0;
+  Object? deletionFailure;
   @override
   bool get signedIn => authenticated;
   @override
@@ -18,6 +19,7 @@ class AccountStore extends Store {
   @override
   Future<void> deleteAccount() async {
     deletions++;
+    if (deletionFailure case final failure?) throw failure;
     authenticated = false;
     notifyListeners();
   }
@@ -77,4 +79,43 @@ void main() {
       expect(find.text('Guest viewer'), findsOneWidget);
     },
   );
+
+  testWidgets('Deletion shows the real failure and keeps the signed-in account', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({});
+    final store = AccountStore(await SharedPreferences.getInstance())
+      ..deletionFailure = StateError(
+        'Sign out and sign in again, then delete your account within 15 minutes.',
+      );
+    final notifications = Notifications();
+    addTearDown(store.dispose);
+    addTearDown(notifications.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: AccountScreen(store: store, notifications: notifications),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(find.text('Clear all my data'), 300);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Clear all my data'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'DELETE');
+    await tester.pump();
+    await tester.tap(find.text('Delete my account'));
+    await tester.pumpAndSettle();
+    expect(store.deletions, 1);
+    final visibleText = tester
+        .widgetList<Text>(find.byType(Text))
+        .map((text) => text.data)
+        .toList();
+    expect(
+      visibleText,
+      contains(
+        'Sign out and sign in again, then delete your account within 15 minutes.',
+      ),
+    );
+    expect(store.signedIn, isTrue);
+  });
 }

@@ -525,4 +525,49 @@ void main() {
       expect(requests.where((r) => r.url.path.endsWith('/logout')), isEmpty);
     },
   );
+
+  test(
+    'Deletion reports server failure without calling it a network error',
+    () async {
+      await authenticate();
+      await prefs.setString('pending_destination', 'keep');
+      respond = (_) async => http.Response(
+        '{"error":"Account could not be deleted. Your data has not been confirmed deleted."}',
+        500,
+        headers: {'content-type': 'application/json'},
+      );
+      await expectLater(
+        store.deleteAccount(),
+        throwsA(
+          isA<StateError>().having(
+            (e) => e.message,
+            'message',
+            allOf(contains('server'), isNot(contains('connection'))),
+          ),
+        ),
+      );
+      expect(store.signedIn, isTrue);
+      expect(prefs.getString('pending_destination'), 'keep');
+    },
+  );
+
+  test('Deletion reports an expired session separately', () async {
+    await authenticate();
+    respond = (_) async => http.Response(
+      '{"error":"Sign in required"}',
+      401,
+      headers: {'content-type': 'application/json'},
+    );
+    await expectLater(
+      store.deleteAccount(),
+      throwsA(
+        isA<StateError>().having(
+          (e) => e.message,
+          'message',
+          contains('session'),
+        ),
+      ),
+    );
+    expect(store.signedIn, isTrue);
+  });
 }

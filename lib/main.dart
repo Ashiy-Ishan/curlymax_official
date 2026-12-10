@@ -3707,13 +3707,24 @@ class _AccountScreenState extends State<AccountScreen> {
     );
     if (confirmed != true || !mounted) return;
     setState(() => busy = true);
-    await attempt(context, () async {
+    try {
       await widget.store.deleteAccount();
       await widget.notifications.enable(false).catchError((_) => false);
       if (!mounted) return;
       notice(context, 'Your account and private data were deleted.');
       Navigator.of(context).popUntil((route) => route.isFirst);
-    });
+    } on StateError catch (error) {
+      if (mounted) {
+        notice(context, error.message.toString());
+      }
+    } catch (_) {
+      if (mounted) {
+        notice(
+          context,
+          'Account deletion could not be confirmed. Please try again.',
+        );
+      }
+    }
     if (mounted) setState(() => busy = false);
   }
 

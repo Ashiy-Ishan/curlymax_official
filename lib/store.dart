@@ -355,8 +355,27 @@ class Store extends ChangeNotifier {
           'Sign out and sign in again, then delete your account within 15 minutes.',
         );
       }
+      if (error.status == 401) {
+        throw StateError(
+          'Your session expired. Sign out and sign in again before deleting your account.',
+        );
+      }
+      if (error.status >= 500) {
+        throw StateError(
+          'The deletion server could not complete the request. Your account and data were not confirmed deleted. Please try again later.',
+        );
+      }
+      if (error.status == 0) {
+        throw StateError(
+          'Could not reach the deletion server. Check your connection and try again.',
+        );
+      }
       throw StateError(
-        'Account deletion was not confirmed. Check your connection and try signing in again.',
+        'Account deletion was rejected by the server. Sign in again and try once more.',
+      );
+    } on TimeoutException {
+      throw StateError(
+        'The deletion server did not respond in time. Your account and data were not confirmed deleted. Please try again.',
       );
     }
     // Auth removes the local session before its sign-out HTTP request. That
