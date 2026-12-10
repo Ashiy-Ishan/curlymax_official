@@ -31,7 +31,7 @@ The isolated PostgreSQL suite passed guest, viewer and owner role checks, privat
 - `python3 scripts/test_all.py --with-database`: passed viewer and Studio analysis/tests, 28 Node Edge Function tests, Python security scripts, pinned reference checks, secret scan, and isolated PostgreSQL policy tests.
 - `flutter build apk --debug --dart-define-from-file=config/live.json`: viewer Android debug build passed.
 - Studio release Gradle dry run without `dashboard/android/key.properties`: failed with the intended missing-signing-key message.
-- `python3 scripts/package_source.py`: passed; 458 files in the archive, with no local tool cache, raw scan reports, Kotlin cache, or ignored client configuration.
+- `python3 scripts/package_source.py`: passed; 434 files in the archive, with no local tool cache, raw scan reports, Kotlin cache, or ignored client configuration.
 - `git diff --check`: passed.
 
 ## Remaining release checks

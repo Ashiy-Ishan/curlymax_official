@@ -5,6 +5,7 @@ import 'quiz_import.dart';
 import 'studio_appearance.dart';
 import 'studio_video_card.dart';
 import 'google_auth.dart';
+import 'editor_access.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -50,6 +51,13 @@ const addLabels = [
   'Add playlist',
   '',
 ];
+const editorTabScopes = {
+  1: 'sections',
+  2: 'videos',
+  3: 'quizzes',
+  4: 'announcements',
+  6: 'playlists',
+};
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   const url = String.fromEnvironment('SUPABASE_URL');
@@ -171,12 +179,15 @@ class Studio extends StatefulWidget {
 
 class _StudioState extends State<Studio> with WidgetsBindingObserver {
   late final db = widget.client ?? Supabase.instance.client;
-  final email = TextEditingController(), password = TextEditingController();
   StreamSubscription<AuthState>? auth;
   RealtimeChannel? catalogChannel;
   Timer? refreshTimer, recoveryTimer;
   bool refreshRunning = false, refreshAgain = false;
+  int catalogRevision = 0;
   bool foreground = true;
+  bool authenticatingWithGoogle = false;
+  String? authorizedUserId;
+  String? lastRefreshFailure;
 
   bool currentOwner(int generation) =>
       mounted &&
@@ -195,7 +206,11 @@ class _StudioState extends State<Studio> with WidgetsBindingObserver {
   }
 
   void queueRefresh() {
-    if (!currentOwner(authGeneration) || busy) return;
+    if (!currentOwner(authGeneration)) return;
+    if (busy || refreshRunning) {
+      refreshAgain = true;
+      return;
+    }
     refreshTimer?.cancel();
     refreshTimer = Timer(const Duration(milliseconds: 300), () {
       if (currentOwner(authGeneration)) unawaited(refresh());
@@ -240,14 +255,26 @@ class _StudioState extends State<Studio> with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     foreground = state == AppLifecycleState.resumed;
-    if (foreground) {
-      unawaited(checkOwner());
+    if (foreground &&
+        db.auth.currentUser != null &&
+        !authenticatingWithGoogle) {
+      unawaited(checkOwner(preserveCurrent: true));
     } else {
       stopUpdates();
     }
   }
 
-  bool checking = true, owner = false, busy = false, ownerChecked = false;
+  bool checking = true,
+      owner = false,
+      fullOwner = false,
+      busy = false,
+      refreshing = false,
+      ownerChecked = false;
+  Map<String, dynamic> editorCapabilities = {};
+  bool canPublish(String t) =>
+      fullOwner ||
+      (editorCapabilities['role'] == 'publisher' &&
+          (editorCapabilities['scopes'] as List? ?? []).contains(t));
   String? error;
   int selected = 0;
   int authGeneration = 0;
@@ -279,35 +306,95 @@ class _StudioState extends State<Studio> with WidgetsBindingObserver {
     stopUpdates();
     WidgetsBinding.instance.removeObserver(this);
     auth?.cancel();
-    email.dispose();
-    password.dispose();
     super.dispose();
   }
 
-  Future<void> checkOwner() async {
+  void reportRefreshFailure(String message) {
     if (!mounted) return;
+    if (lastRefreshFailure == message) return;
+    lastRefreshFailure = message;
+    setState(() => error = message);
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    messenger?.hideCurrentSnackBar();
+    messenger?.showSnackBar(
+      SnackBar(
+        content: Text(message),
+        action: SnackBarAction(
+          label: 'Retry',
+          onPressed: () => unawaited(refresh()),
+        ),
+      ),
+    );
+  }
+
+  Future<void> checkOwner({bool preserveCurrent = false}) async {
+    if (!mounted) return;
+    final keepContent =
+        preserveCurrent && owner && authorizedUserId == db.auth.currentUser?.id;
     final generation = ++authGeneration;
     stopUpdates();
     setState(() {
-      checking = true;
       busy = false;
-      owner = false;
-      ownerChecked = false;
-      data = {};
-      notifications = [];
-      error = null;
+      if (keepContent) {
+        refreshing = true;
+      } else {
+        checking = true;
+        refreshing = false;
+        owner = false;
+        fullOwner = false;
+        authorizedUserId = null;
+        editorCapabilities = {};
+        ownerChecked = false;
+        data = {};
+        notifications = [];
+        error = null;
+        lastRefreshFailure = null;
+      }
     });
     try {
-      final allowed =
-          db.auth.currentUser != null &&
+      final signedIn = db.auth.currentUser != null;
+      final isOwner =
+          signedIn &&
           await db.rpc('is_owner').timeout(const Duration(seconds: 20)) == true;
+      final capabilities = signedIn && !isOwner
+          ? await db
+                .rpc('editor_capabilities')
+                .timeout(const Duration(seconds: 20))
+          : null;
+      final scopes = capabilities is Map
+          ? (capabilities['scopes'] as List? ?? [])
+          : [];
+      final allowed = isOwner || (signedIn && scopes.isNotEmpty);
+      final accessChanged =
+          keepContent &&
+          (fullOwner != isOwner ||
+              editorCapabilities['role'] !=
+                  (capabilities is Map ? capabilities['role'] : null) ||
+              !setEquals(
+                (editorCapabilities['scopes'] as List? ?? []).toSet(),
+                scopes.toSet(),
+              ));
       if (!mounted || generation != authGeneration) return;
       setState(() {
         owner = allowed;
+        fullOwner = isOwner;
+        authorizedUserId = allowed ? db.auth.currentUser?.id : null;
+        editorCapabilities = capabilities is Map
+            ? Map<String, dynamic>.from(capabilities)
+            : {};
+        if (!isOwner && !scopes.contains(editorTabScopes[selected])) {
+          selected = editorTabScopes.keys.firstWhere(
+            (i) => scopes.contains(editorTabScopes[i]),
+            orElse: () => 2,
+          );
+        }
         ownerChecked = true;
         checking = false;
-        data = {};
-        notifications = [];
+        if (!allowed || accessChanged) {
+          data = {};
+          notifications = [];
+          if (!allowed) refreshing = false;
+        }
       });
       if (!allowed) Navigator.of(context).popUntil((route) => route.isFirst);
       if (allowed) {
@@ -316,12 +403,20 @@ class _StudioState extends State<Studio> with WidgetsBindingObserver {
       }
     } catch (e) {
       if (mounted && generation == authGeneration) {
+        const message =
+            'Could not verify Studio access. Check your connection and try again.';
         setState(() {
-          error =
-              'Could not verify owner access. Check your connection and try again.';
           checking = false;
-          owner = false;
+          refreshing = false;
+          if (!keepContent) {
+            error = message;
+            owner = false;
+          }
         });
+        if (keepContent) {
+          startUpdates(generation);
+          reportRefreshFailure(message);
+        }
       }
     }
   }
@@ -334,11 +429,31 @@ class _StudioState extends State<Studio> with WidgetsBindingObserver {
     }
     refreshRunning = true;
     final generation = authGeneration;
-    setState(() {
-      busy = true;
-      error = null;
-    });
+    setState(() => refreshing = true);
+    var partialFailure = false;
     try {
+      if (!fullOwner) {
+        final capabilities = await db
+            .rpc('editor_capabilities')
+            .timeout(const Duration(seconds: 20));
+        final scopes = capabilities is Map
+            ? (capabilities['scopes'] as List? ?? [])
+            : [];
+        if (scopes.isEmpty) {
+          await checkOwner();
+          return;
+        }
+        if (currentOwner(generation)) {
+          setState(() {
+            editorCapabilities = Map<String, dynamic>.from(capabilities as Map);
+            if (!scopes.contains(editorTabScopes[selected])) {
+              selected = editorTabScopes.keys.firstWhere(
+                (i) => scopes.contains(editorTabScopes[i]),
+              );
+            }
+          });
+        }
+      }
       final loaded = <String, List<RecordData>>{};
       for (final t in [
         'channels',
@@ -363,13 +478,15 @@ class _StudioState extends State<Studio> with WidgetsBindingObserver {
             );
           } catch (_) {
             if (t != 'playlists' && t != 'announcements') rethrow;
+            partialFailure = true;
             if (currentOwner(generation)) {
-              setState(
-                () => error = t == 'announcements'
-                    ? 'Announcements could not load. Apply migration 011 if it is missing, or check your connection. Existing catalog content is available.'
-                    : 'Playlists could not load. Other catalog content is available; refresh to retry.',
+              reportRefreshFailure(
+                t == 'announcements'
+                    ? 'Announcements could not refresh. Check your connection or migration 011.'
+                    : 'Playlists could not refresh. Existing content is still available.',
               );
             }
+            rows.addAll(data[t] ?? <RecordData>[]);
             break;
           }
           rows.addAll(page);
@@ -378,20 +495,35 @@ class _StudioState extends State<Studio> with WidgetsBindingObserver {
         loaded[t] = rows;
       }
       if (!currentOwner(generation)) return;
-      setState(() => data = loaded);
-      final events = List<RecordData>.from(
-        await db
-            .rpc('owner_notification_status')
-            .timeout(const Duration(seconds: 20)),
-      );
-      if (currentOwner(generation)) {
-        setState(() => notifications = events);
+      setState(() {
+        data = loaded;
+        catalogRevision++;
+      });
+      if (fullOwner) {
+        final events = List<RecordData>.from(
+          await db
+              .rpc('owner_notification_status')
+              .timeout(const Duration(seconds: 20)),
+        );
+        if (currentOwner(generation)) {
+          setState(() => notifications = events);
+        }
       }
-    } catch (e) {
-      if (currentOwner(generation)) setState(() => error = '$e');
+      if (!partialFailure) {
+        if (error == lastRefreshFailure) setState(() => error = null);
+        lastRefreshFailure = null;
+      }
+    } catch (_) {
+      if (currentOwner(generation)) {
+        reportRefreshFailure(
+          'Could not refresh Studio. Your existing content is still available.',
+        );
+      }
     } finally {
       refreshRunning = false;
-      if (mounted && generation == authGeneration) setState(() => busy = false);
+      if (mounted && generation == authGeneration) {
+        setState(() => refreshing = false);
+      }
       if (refreshAgain) {
         refreshAgain = false;
         queueRefresh();
@@ -458,9 +590,23 @@ class _StudioState extends State<Studio> with WidgetsBindingObserver {
 
   Future<void> edit([RecordData? row]) async {
     final t = table;
+    if (!canPublish(t) &&
+        (row?['status'] == 'published' || row?['active'] == true)) {
+      setState(
+        () => error =
+            'Publisher permission is required to change visible content.',
+      );
+      return;
+    }
     final result = await showDialog<RecordData>(
       context: context,
-      builder: (_) => ContentForm(table: t, row: row, data: data),
+      builder: (_) => ContentForm(
+        table: t,
+        row: row,
+        data: data,
+        canPublish: canPublish(t),
+        canManageYoutube: fullOwner,
+      ),
     );
     if (result == null) return;
     await act(() async {
@@ -581,7 +727,7 @@ class _StudioState extends State<Studio> with WidgetsBindingObserver {
                       const Text('Your creator workspace'),
                       const SizedBox(height: 8),
                       const Text(
-                        'Manage videos, playlists and quizzes. Only the approved owner can access this workspace.',
+                        'Manage videos, playlists and quizzes. Only approved owners and editors can access this workspace.',
                       ),
                       if (!kIsWeb)
                         const Text(
@@ -589,32 +735,14 @@ class _StudioState extends State<Studio> with WidgetsBindingObserver {
                         ),
                       if (db.auth.currentUser == null) ...[
                         const SizedBox(height: 24),
-                        TextField(
-                          controller: email,
-                          keyboardType: TextInputType.emailAddress,
-                          autofillHints: const [AutofillHints.email],
-                          decoration: const InputDecoration(
-                            labelText: 'Owner email',
-                          ),
-                        ),
-                        TextField(
-                          controller: password,
-                          autofillHints: const [AutofillHints.password],
-                          obscureText: true,
-                          onSubmitted: (_) => login(),
-                          decoration: const InputDecoration(
-                            labelText: 'Password',
-                          ),
-                        ),
-                        const SizedBox(height: 20),
                         FilledButton(
-                          onPressed: busy ? null : login,
-                          child: const Text('Sign in'),
-                        ),
-                        TextButton(
-                          onPressed: busy
+                          onPressed: authenticatingWithGoogle
                               ? null
                               : () async {
+                                  setState(() {
+                                    authenticatingWithGoogle = true;
+                                    error = null;
+                                  });
                                   try {
                                     if (!kIsWeb &&
                                         defaultTargetPlatform ==
@@ -635,17 +763,33 @@ class _StudioState extends State<Studio> with WidgetsBindingObserver {
                                       );
                                     }
                                   } catch (e) {
-                                    if (mounted) setState(() => error = '$e');
+                                    if (mounted) {
+                                      setState(
+                                        () => error = studioGoogleSignInMessage(
+                                          e,
+                                        ),
+                                      );
+                                    }
+                                  } finally {
+                                    if (mounted) {
+                                      setState(
+                                        () => authenticatingWithGoogle = false,
+                                      );
+                                    }
                                   }
                                 },
-                          child: const Text('Continue with Google'),
+                          child: Text(
+                            authenticatingWithGoogle
+                                ? 'Signing in…'
+                                : 'Continue with Google',
+                          ),
                         ),
                       ] else ...[
                         const SizedBox(height: 20),
                         SelectableText(
                           ownerChecked
-                              ? 'This account is not an owner.\nUser ID: ${db.auth.currentUser!.id}\n\nFollow README.md to grant your account owner access.'
-                              : 'Owner access could not be verified. Retry when your connection is available.',
+                              ? 'This account is not an approved editor.\nUser ID: ${db.auth.currentUser!.id}\n\nAsk the owner to add your Google email in Studio.'
+                              : 'Studio access could not be verified. Retry when your connection is available.',
                         ),
                         TextButton(
                           onPressed: checkOwner,
@@ -673,6 +817,14 @@ class _StudioState extends State<Studio> with WidgetsBindingObserver {
       );
     }
     final compact = MediaQuery.sizeOf(context).width < 700;
+    final visibleTabs = [
+      for (var i = 0; i < tables.length; i++)
+        if (fullOwner ||
+            (editorCapabilities['scopes'] as List? ?? []).contains(
+              editorTabScopes[i],
+            ))
+          i,
+    ];
     final videos = data['videos'] ?? <RecordData>[];
     final selectedQuizVideo = videos.any((v) => v['id'] == quizVideoFilter)
         ? quizVideoFilter
@@ -726,8 +878,13 @@ class _StudioState extends State<Studio> with WidgetsBindingObserver {
               tooltip: 'Import quiz JSON',
             ),
           IconButton(
-            onPressed: busy ? null : refresh,
-            icon: const Icon(Icons.refresh),
+            onPressed: refresh,
+            icon: refreshing
+                ? const SizedBox.square(
+                    dimension: 20,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : const Icon(Icons.refresh),
             tooltip: 'Refresh',
           ),
           PopupMenuButton<String>(
@@ -735,16 +892,26 @@ class _StudioState extends State<Studio> with WidgetsBindingObserver {
             onSelected: (value) {
               if (value == 'settings') {
                 showStudioPreferences(context);
+              } else if (value == 'editors' && fullOwner) {
+                showDialog<void>(
+                  context: context,
+                  builder: (_) => EditorAccessDialog(db: db),
+                );
               } else {
                 db.auth.signOut();
               }
             },
-            itemBuilder: (_) => const [
-              PopupMenuItem(
+            itemBuilder: (_) => [
+              const PopupMenuItem(
                 value: 'settings',
                 child: Text('Appearance and guide'),
               ),
-              PopupMenuItem(value: 'logout', child: Text('Sign out')),
+              if (fullOwner)
+                const PopupMenuItem(
+                  value: 'editors',
+                  child: Text('Manage editors'),
+                ),
+              const PopupMenuItem(value: 'logout', child: Text('Sign out')),
             ],
           ),
         ],
@@ -777,7 +944,7 @@ class _StudioState extends State<Studio> with WidgetsBindingObserver {
                         ],
                       ),
                     ),
-                    for (var i = 0; i < tables.length; i++)
+                    for (final i in visibleTabs)
                       ListTile(
                         selected: selected == i,
                         selectedTileColor: Theme.of(
@@ -811,17 +978,17 @@ class _StudioState extends State<Studio> with WidgetsBindingObserver {
           children: [
             if (!compact)
               NavigationRail(
-                selectedIndex: selected,
+                selectedIndex: visibleTabs.indexOf(selected),
                 labelType: NavigationRailLabelType.all,
                 scrollable: true,
                 onDestinationSelected: busy
                     ? null
                     : (i) => setState(() {
-                        selected = i;
+                        selected = visibleTabs[i];
                         search = '';
                       }),
                 destinations: [
-                  for (var i = 0; i < tables.length; i++)
+                  for (final i in visibleTabs)
                     NavigationRailDestination(
                       icon: Icon(navigationIcons[i]),
                       label: Text(navigationLabels[i]),
@@ -835,6 +1002,7 @@ class _StudioState extends State<Studio> with WidgetsBindingObserver {
                       db: db,
                       channels: data['channels'] ?? [],
                       sections: data['sections'] ?? [],
+                      catalogRevision: catalogRevision,
                       onChanged: refresh,
                     )
                   : Padding(
@@ -935,7 +1103,8 @@ class _StudioState extends State<Studio> with WidgetsBindingObserver {
                               ),
                             ),
                           ],
-                          if (busy) const LinearProgressIndicator(),
+                          if (busy || (refreshing && data.isEmpty))
+                            const LinearProgressIndicator(),
                           if (error != null)
                             Padding(
                               padding: const EdgeInsets.all(12),
@@ -950,14 +1119,14 @@ class _StudioState extends State<Studio> with WidgetsBindingObserver {
                             const Padding(
                               padding: EdgeInsets.symmetric(vertical: 12),
                               child: Text(
-                                'Last 100 publication events. Pending alerts need the server sender. Failed or dispatching events require review; sending is not retried here.',
+                                'Last 100 publication events. Pending normally clears at the next sender run (about one minute). Sent means Firebase accepted the alert; Android may display it later. Failed or dispatching events need review.',
                               ),
                             ),
                           Expanded(
                             child: rows.isEmpty
                                 ? Center(
                                     child: Text(
-                                      busy
+                                      busy || (refreshing && data.isEmpty)
                                           ? 'Loading…'
                                           : search.isNotEmpty
                                           ? 'No matches. Try another search.'
@@ -1175,35 +1344,21 @@ class _StudioState extends State<Studio> with WidgetsBindingObserver {
       ),
     );
   }
-
-  Future<void> login() async {
-    if (busy) return;
-    setState(() {
-      busy = true;
-      error = null;
-    });
-    try {
-      await db.auth
-          .signInWithPassword(email: email.text.trim(), password: password.text)
-          .timeout(const Duration(seconds: 20));
-      password.clear();
-    } catch (e) {
-      if (mounted) setState(() => error = '$e');
-    } finally {
-      if (mounted) setState(() => busy = false);
-    }
-  }
 }
 
 class ContentForm extends StatefulWidget {
   final String table;
   final RecordData? row;
   final Map<String, List<RecordData>> data;
+  final bool canPublish;
+  final bool canManageYoutube;
   const ContentForm({
     super.key,
     required this.table,
     this.row,
     required this.data,
+    this.canPublish = true,
+    this.canManageYoutube = true,
   });
   @override
   State<ContentForm> createState() => _ContentFormState();
@@ -1258,7 +1413,7 @@ class _ContentFormState extends State<ContentForm> {
     channel = r['channel_id'];
     section = r['section_id'];
     video = r['video_id'];
-    active = r['active'] ?? true;
+    active = r['active'] ?? widget.canPublish;
     syncManaged = r['sync_managed'] == true;
     status = r['status'] ?? 'draft';
   }
@@ -1581,7 +1736,9 @@ class _ContentFormState extends State<ContentForm> {
                   SwitchListTile(
                     title: const Text('Manage this playlist from YouTube'),
                     value: syncManaged,
-                    onChanged: (v) => setState(() => syncManaged = v),
+                    onChanged: widget.canManageYoutube
+                        ? (v) => setState(() => syncManaged = v)
+                        : null,
                   ),
                   field('youtube_playlist_id', 'YouTube playlist ID'),
                   field('position', 'Sort position'),
@@ -1609,7 +1766,9 @@ class _ContentFormState extends State<ContentForm> {
                   SwitchListTile(
                     title: const Text('Active / visible'),
                     value: active,
-                    onChanged: (v) => setState(() => active = v),
+                    onChanged: widget.canPublish
+                        ? (v) => setState(() => active = v)
+                        : null,
                   ),
                 ],
                 if (t == 'videos') ...[
@@ -1636,7 +1795,9 @@ class _ContentFormState extends State<ContentForm> {
                   SwitchListTile(
                     title: const Text('Active / visible'),
                     value: active,
-                    onChanged: (v) => setState(() => active = v),
+                    onChanged: widget.canPublish
+                        ? (v) => setState(() => active = v)
+                        : null,
                   ),
                 ],
                 if (t == 'videos' ||
@@ -1650,7 +1811,9 @@ class _ContentFormState extends State<ContentForm> {
                     items: ['draft', 'published']
                         .map((s) => DropdownMenuItem(value: s, child: Text(s)))
                         .toList(),
-                    onChanged: (v) => setState(() => status = v!),
+                    onChanged: widget.canPublish
+                        ? (v) => setState(() => status = v!)
+                        : null,
                   ),
                   const SizedBox(height: 12),
                   const Text(

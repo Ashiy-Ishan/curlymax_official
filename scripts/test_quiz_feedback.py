@@ -18,7 +18,7 @@ try:
         time.sleep(1)
     else: raise RuntimeError('Test database not ready')
     sql("""create role anon; create role authenticated; create role service_role;
-    create schema auth; create table auth.users(id uuid primary key);
+    create schema auth; create table auth.users(id uuid primary key,email text,email_confirmed_at timestamptz);
     create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid $$;
     create publication supabase_realtime;""")
     for path in sorted((root/'supabase/migrations').glob('*.sql')):
@@ -53,6 +53,7 @@ try:
     print('PASS: atomic owner edits, private explanations and stale-run invalidation')
     print(sql((root/'test/sql/channel_avatar.sql').read_text()).splitlines()[-1])
     print(sql((root/'test/sql/announcements.sql').read_text()).splitlines()[-1])
+    print(sql((root/'test/sql/editors.sql').read_text()).splitlines()[-1])
     print(sql((root/'test/sql/account_controls.sql').read_text()).splitlines()[-1])
 
 

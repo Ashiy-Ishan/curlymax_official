@@ -165,7 +165,7 @@ The source includes a real-backend Android test (`integration_test/live_test.dar
 
 ## Mac owner dashboard
 
-The separate Flutter browser application is in [`dashboard/`](../dashboard/README.md). Follow its README to install the owner-only SQL upgrade, grant your account owner access and run `python3 dashboard/scripts/run.py`. It manages channels, sections, videos, quizzes/questions/answer keys and displays notification status.
+The separate Flutter publishing application is in [`dashboard/`](../dashboard/README.md). Follow its README to install the SQL upgrades, grant your account owner access and run `python3 dashboard/scripts/run.py`. The owner can add scoped content editors after applying [editor migration 012](EDITOR_ACCESS.md). It manages channels, sections, videos, quizzes/questions/answer keys and displays notification status for the owner.
 
 The same separate project also builds the Android owner app **CURLYmax Studio** (`com.curlymax.studio`). Add `com.curlymax.studio://login-callback/` to Supabase Auth's redirect URLs for its Google sign-in. It can be installed alongside the viewer app. See the dashboard README for its build command and the [security review](SECURITY.md) for owner access and credential handling.
 

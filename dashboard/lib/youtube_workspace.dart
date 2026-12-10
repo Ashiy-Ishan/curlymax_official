@@ -7,12 +7,14 @@ import 'studio_video_card.dart';
 class YoutubeWorkspace extends StatefulWidget {
   final SupabaseClient db;
   final List<Map<String, dynamic>> channels, sections;
+  final int catalogRevision;
   final Future<void> Function() onChanged;
   const YoutubeWorkspace({
     super.key,
     required this.db,
     required this.channels,
     required this.sections,
+    required this.catalogRevision,
     required this.onChanged,
   });
   @override
@@ -27,6 +29,12 @@ class _YoutubeWorkspaceState extends State<YoutubeWorkspace> {
   void initState() {
     super.initState();
     load();
+  }
+
+  @override
+  void didUpdateWidget(covariant YoutubeWorkspace oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.catalogRevision != widget.catalogRevision) load();
   }
 
   Future<void> load() async {
@@ -157,7 +165,7 @@ class _YoutubeWorkspaceState extends State<YoutubeWorkspace> {
       ),
       const SizedBox(height: 8),
       const Text(
-        'Bring public YouTube videos and playlists into CURLYmax automatically. Review and publish quizzes yourself.',
+        'Public YouTube videos and playlists import at the next server check (every 15 minutes). Studio refreshes the results while open. Review and publish quizzes yourself.',
       ),
       const SizedBox(height: 16),
       if (busy) const LinearProgressIndicator(),

@@ -11,6 +11,7 @@ import 'package:curlymax_dashboard/studio_video_card.dart';
 void main() {
   late SupabaseClient db;
   late List<String> requests;
+  late List<http.Request> sent;
   late Future<http.Response> Function(http.Request) responder;
   http.Response json(Object value, [int status = 200]) => http.Response(
     jsonEncode(value),
@@ -19,6 +20,7 @@ void main() {
   );
   setUp(() {
     requests = [];
+    sent = [];
     responder = (request) async =>
         json(request.url.path.endsWith('is_owner') ? true : []);
     db = SupabaseClient(
@@ -26,6 +28,7 @@ void main() {
       'public-test',
       httpClient: MockClient((request) async {
         requests.add(request.url.path);
+        sent.add(request);
         if (request.url.path.endsWith('/token')) {
           final payload = base64Url.encode(
             utf8.encode(
@@ -74,6 +77,112 @@ void main() {
     await tester.pump(const Duration(milliseconds: 400));
     await tester.pumpAndSettle();
   }
+
+  testWidgets('Studio offers Google as its only sign-in method', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(home: Studio(client: db, realtimeEnabled: false)),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Continue with Google'), findsOneWidget);
+    expect(find.text('Owner email'), findsNothing);
+    expect(find.text('Password'), findsNothing);
+    expect(find.text('Sign in'), findsNothing);
+  });
+
+  testWidgets('Content editor cannot open owner settings', (tester) async {
+    responder = (request) async {
+      if (request.url.path.endsWith('is_owner')) return json(false);
+      if (request.url.path.endsWith('editor_capabilities')) {
+        return json({
+          'role': 'editor',
+          'scopes': ['videos', 'quizzes'],
+        });
+      }
+      return json([]);
+    };
+    await open(tester);
+    expect(find.text('Videos'), findsWidgets);
+    expect(find.text('Channels'), findsNothing);
+    expect(find.text('Alerts'), findsNothing);
+    expect(find.text('YouTube'), findsNothing);
+    expect(requests.any((p) => p.endsWith('owner_notification_status')), false);
+    await tester.tap(find.byTooltip('Workspace options'));
+    await tester.pumpAndSettle();
+    expect(find.text('Manage editors'), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('Owner can open editor management', (tester) async {
+    responder = (request) async {
+      if (request.url.path.endsWith('is_owner') ||
+          request.url.path.endsWith('owner_editor_password_ready')) {
+        return json(true);
+      }
+      return json([]);
+    };
+    await open(tester);
+    await tester.tap(find.byTooltip('Workspace options'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Manage editors'));
+    await tester.pumpAndSettle();
+    expect(find.text('Editor email'), findsOneWidget);
+    expect(find.text('Add editor'), findsOneWidget);
+    expect(find.text('Draft editor'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('Owner selects publisher scope and supplies password to RPC', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    responder = (request) async {
+      if (request.url.path.endsWith('is_owner') ||
+          request.url.path.endsWith('owner_editor_password_ready')) {
+        return json(true);
+      }
+      if (request.url.path.endsWith('owner_save_editor')) {
+        return json('ffffffff-ffff-ffff-ffff-ffffffffffff');
+      }
+      return json([]);
+    };
+    await open(tester);
+    await tester.tap(find.byTooltip('Workspace options'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Manage editors'));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Editor email'),
+      'editor@example.test',
+    );
+    await tester.ensureVisible(find.widgetWithText(FilterChip, 'Videos'));
+    await tester.tap(find.widgetWithText(FilterChip, 'Videos'));
+    await tester.ensureVisible(find.byType(DropdownButtonFormField<String>));
+    await tester.tap(find.byType(DropdownButtonFormField<String>));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Publisher').last);
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Management password'),
+      'synthetic-local-password-only',
+    );
+    await tester.ensureVisible(find.text('Add editor'));
+    await tester.tap(find.text('Add editor'));
+    await tester.pumpAndSettle();
+    final request = sent.firstWhere(
+      (r) => r.url.path.endsWith('owner_save_editor'),
+    );
+    final body = jsonDecode(request.body) as Map<String, dynamic>;
+    expect(body['target_email'], 'editor@example.test');
+    expect(body['assigned_role'], 'publisher');
+    expect(body['assigned_scopes'], ['videos']);
+    expect(body['management_password'], 'synthetic-local-password-only');
+    await tester.pumpWidget(const SizedBox());
+  });
 
   testWidgets('Desktop dashboard exposes a labeled JSON import action', (
     tester,
@@ -362,7 +471,7 @@ void main() {
       reason:
           '$requests / ${tester.widgetList<SelectableText>(find.byType(SelectableText)).map((t) => t.data).toList()}',
     );
-    expect(find.textContaining('Playlists could not load'), findsOneWidget);
+    expect(find.textContaining('Playlists could not refresh'), findsWidgets);
     await tester.pumpWidget(const SizedBox());
   });
   testWidgets('Missing announcement migration keeps existing catalog usable', (
@@ -382,7 +491,7 @@ void main() {
     };
     await open(tester);
     expect(find.text('Existing channel'), findsOneWidget);
-    expect(find.textContaining('Announcements could not load'), findsOneWidget);
+    expect(find.textContaining('Announcements could not refresh'), findsWidgets);
     await tester.pumpWidget(const SizedBox());
   });
   testWidgets(
@@ -410,7 +519,7 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.text('Stale private channel'), findsNothing);
-      expect(find.text('Sign in'), findsOneWidget);
+      expect(find.text('Continue with Google'), findsOneWidget);
       expect(requests.length, count);
       await tester.pumpWidget(const SizedBox());
     },
@@ -445,6 +554,163 @@ void main() {
     state.didChangeAppLifecycleState(AppLifecycleState.resumed);
     await tester.pumpAndSettle();
     expect(requests.where((p) => p.endsWith('is_owner')).length, checks + 1);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('A catalog event during a busy refresh is applied afterward', (
+    tester,
+  ) async {
+    await open(tester);
+    final pending = Completer<http.Response>();
+    var channelLoads = 0;
+    responder = (r) async {
+      if (r.url.path.endsWith('is_owner')) return json(true);
+      if (r.url.path.endsWith('/channels')) {
+        channelLoads++;
+        if (channelLoads == 1) return pending.future;
+      }
+      return json([]);
+    };
+    final dynamic state = tester.state(find.byType(Studio));
+    final first = state.refresh();
+    await tester.pump();
+    state.queueRefresh();
+    pending.complete(json([]));
+    await first;
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pumpAndSettle();
+    expect(channelLoads, 2);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('YouTube overview reloads metrics after catalog refresh', (
+    tester,
+  ) async {
+    var videoCount = 1;
+    responder = (r) async {
+      if (r.url.path.endsWith('is_owner')) return json(true);
+      if (r.url.path.endsWith('/channels')) {
+        return json([
+          {
+            'id': 'channel-1',
+            'name': 'CURLYmax',
+            'handle': '@ashiy_ish',
+            'active': true,
+          },
+        ]);
+      }
+      if (r.url.path.endsWith('owner_youtube_settings')) return json([]);
+      if (r.url.path.endsWith('owner_youtube_analytics')) {
+        return json([
+          {'channel_id': 'channel-1', 'video_count': videoCount},
+        ]);
+      }
+      return json([]);
+    };
+    await open(tester);
+    final dynamic state = tester.state(find.byType(Studio));
+    state.setState(() => state.selected = 7);
+    await tester.pumpAndSettle();
+    expect(find.text('1'), findsOneWidget);
+    videoCount = 2;
+    await state.refresh();
+    await tester.pumpAndSettle();
+    expect(find.text('2'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('Background refresh keeps content usable and reports failure', (
+    tester,
+  ) async {
+    responder = (r) async {
+      if (r.url.path.endsWith('is_owner')) return json(true);
+      if (r.url.path.endsWith('/channels')) {
+        return json([
+          {'id': 'channel-1', 'name': 'CURLYmax', 'active': true},
+        ]);
+      }
+      return json([]);
+    };
+    await open(tester);
+    expect(find.text('CURLYmax'), findsOneWidget);
+    final pending = Completer<http.Response>();
+    responder = (r) async {
+      if (r.url.path.endsWith('is_owner')) return json(true);
+      if (r.url.path.endsWith('/channels')) return pending.future;
+      return json([]);
+    };
+    final dynamic state = tester.state(find.byType(Studio));
+    final refresh = state.refresh();
+    await tester.pump();
+    expect(find.text('CURLYmax'), findsOneWidget);
+    final refreshEnabled =
+        tester
+            .widgetList<IconButton>(find.byType(IconButton))
+            .firstWhere((button) => button.tooltip == 'Refresh')
+            .onPressed !=
+        null;
+    pending.complete(json({'message': 'temporary outage'}, 400));
+    await refresh;
+    await tester.pump();
+    expect(refreshEnabled, isTrue);
+    expect(find.text('CURLYmax'), findsOneWidget);
+    expect(find.textContaining('Could not refresh Studio'), findsWidgets);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('Resume verifies access without blanking the existing screen', (
+    tester,
+  ) async {
+    responder = (r) async {
+      if (r.url.path.endsWith('is_owner')) return json(true);
+      if (r.url.path.endsWith('/channels')) {
+        return json([
+          {'id': 'channel-1', 'name': 'CURLYmax', 'active': true},
+        ]);
+      }
+      return json([]);
+    };
+    await open(tester);
+    final pending = Completer<http.Response>();
+    responder = (r) async =>
+        r.url.path.endsWith('is_owner') ? pending.future : json([]);
+    final dynamic state = tester.state(find.byType(Studio));
+    state.didChangeAppLifecycleState(AppLifecycleState.paused);
+    state.didChangeAppLifecycleState(AppLifecycleState.resumed);
+    await tester.pump();
+    expect(find.text('CURLYmax'), findsOneWidget);
+    pending.complete(json(true));
+    await tester.pumpAndSettle();
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('Revoked Studio access removes previously loaded content', (
+    tester,
+  ) async {
+    responder = (r) async {
+      if (r.url.path.endsWith('is_owner')) return json(true);
+      if (r.url.path.endsWith('/channels')) {
+        return json([
+          {'id': 'channel-1', 'name': 'CURLYmax', 'active': true},
+        ]);
+      }
+      return json([]);
+    };
+    await open(tester);
+    expect(find.text('CURLYmax'), findsOneWidget);
+    responder = (r) async {
+      if (r.url.path.endsWith('is_owner')) return json(false);
+      if (r.url.path.endsWith('editor_capabilities')) {
+        return json({'role': 'editor', 'scopes': []});
+      }
+      return json([]);
+    };
+    final dynamic state = tester.state(find.byType(Studio));
+    state.didChangeAppLifecycleState(AppLifecycleState.paused);
+    state.didChangeAppLifecycleState(AppLifecycleState.resumed);
+    await tester.pumpAndSettle();
+    expect(find.text('CURLYmax'), findsNothing);
+    expect(find.textContaining('not an approved editor'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
   });
 }
