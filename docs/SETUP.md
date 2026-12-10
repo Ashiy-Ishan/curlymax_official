@@ -138,6 +138,10 @@ $$);
 
 First publication creates one durable outbox event per video/quiz. Re-publishing the same row does not create another event. Parallel workers cannot claim an event twice. The worker makes one FCM send attempt and uses an event ID for Android tagging/collapse and foreground deduplication. FCM cannot promise exactly-once delivery; ambiguous timeouts are not blindly retried. Monitor `private.notification_outbox` for failed/stranded events and review them before deliberate retries.
 
+### Creator announcements and events
+
+For an existing database, run **only** `supabase/migrations/202612090011_announcements.sql` in the Supabase SQL Editor. Fresh databases include it in `supabase/install.sql`. Deploy the updated `notify-published` Edge Function after the migration. In Studio on Mac, web or Android, open **Announcements**, add a title and details, and optionally set an event time, location and HTTPS link. Save the draft, then edit it to **published**. It appears under **Notifications → Announcements** in the viewer app; videos and quizzes have their own inbox tab. An alert is queued once at publication if the notification sender and opt-in are configured. The event time is informational and does not schedule a reminder. Published edits update the inbox without another alert.
+
 References: [FCM Flutter setup](https://firebase.google.com/docs/cloud-messaging/flutter/get-started), [receive messages and notification taps](https://firebase.google.com/docs/cloud-messaging/flutter/receive-messages).
 
 ## App icon

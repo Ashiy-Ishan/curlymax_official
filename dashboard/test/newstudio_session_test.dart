@@ -91,6 +91,99 @@ void main() {
     expect(find.text('Validate JSON'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
   });
+  testWidgets('Videos use compact cards with YouTube thumbnails', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1400, 1000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    responder = (request) async {
+      if (request.url.path.endsWith('is_owner')) return json(true);
+      if (request.url.path.endsWith('/channels')) {
+        return json([
+          {'id': 'c1', 'name': 'CURLYmax'},
+        ]);
+      }
+      if (request.url.path.endsWith('/sections')) {
+        return json([
+          {'id': 's1', 'name': 'Learning'},
+        ]);
+      }
+      if (request.url.path.endsWith('/videos')) {
+        return json([
+          {
+            'id': 'v1',
+            'title': 'Sample video',
+            'youtube_id': 'abcdefghijk',
+            'youtube_url': 'https://youtu.be/abcdefghijk',
+            'channel_id': 'c1',
+            'section_id': 's1',
+            'status': 'published',
+          },
+        ]);
+      }
+      return json([]);
+    };
+    await open(tester);
+    await tester.tap(find.text('Videos').first);
+    await tester.pumpAndSettle();
+    final card = find.byKey(const ValueKey('studio-video-card-v1'));
+    expect(card, findsOneWidget);
+    expect(tester.getSize(card).width, lessThanOrEqualTo(420));
+    expect(
+      find.byKey(const ValueKey('studio-video-thumbnail-v1')),
+      findsOneWidget,
+    );
+    expect(find.text('Sample video'), findsOneWidget);
+    expect(find.byTooltip('Edit Sample video'), findsOneWidget);
+    expect(find.byTooltip('Delete Sample video'), findsOneWidget);
+    tester.view.physicalSize = const Size(320, 720);
+    await tester.pumpAndSettle();
+    expect(card, findsOneWidget);
+    expect(tester.takeException(), isNull);
+    tester.binding.platformDispatcher.textScaleFactorTestValue = 2;
+    addTearDown(
+      tester.binding.platformDispatcher.clearTextScaleFactorTestValue,
+    );
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+  });
+  testWidgets('Phone and Mac layouts share the announcement workflow', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await open(tester);
+    await tester.tap(find.byTooltip('Open navigation menu'));
+    await tester.pumpAndSettle();
+    expect(find.text('CURLYmax Studio'), findsWidgets);
+    for (final label in navigationLabels) {
+      expect(find.text(label), findsWidgets);
+    }
+    await tester.tap(find.text('Announcements').last);
+    await tester.pumpAndSettle();
+    expect(find.text('Add announcement'), findsOneWidget);
+    await tester.tap(find.text('Add announcement'));
+    await tester.pumpAndSettle();
+    expect(find.text('Details'), findsOneWidget);
+    expect(find.byTooltip('Choose event date and time'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    tester.view.physicalSize = const Size(1400, 1000);
+    await tester.pumpAndSettle();
+    expect(find.byType(NavigationRail), findsOneWidget);
+    expect(find.text('Add announcement'), findsOneWidget);
+    for (final label in navigationLabels) {
+      expect(find.text(label), findsWidgets);
+    }
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+  });
   testWidgets(
     'Failed owner request stays closed and is not labeled a denied owner',
     (tester) async {
@@ -130,6 +223,26 @@ void main() {
           '$requests / ${tester.widgetList<SelectableText>(find.byType(SelectableText)).map((t) => t.data).toList()}',
     );
     expect(find.textContaining('Playlists could not load'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+  testWidgets('Missing announcement migration keeps existing catalog usable', (
+    tester,
+  ) async {
+    responder = (r) async {
+      if (r.url.path.endsWith('is_owner')) return json(true);
+      if (r.url.path.endsWith('/announcements')) {
+        return json({'message': 'missing relation'}, 404);
+      }
+      if (r.url.path.endsWith('/channels')) {
+        return json([
+          {'id': 'c1', 'name': 'Existing channel', 'handle': '@channel'},
+        ]);
+      }
+      return json([]);
+    };
+    await open(tester);
+    expect(find.text('Existing channel'), findsOneWidget);
+    expect(find.textContaining('Announcements could not load'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
   });
   testWidgets(

@@ -10,11 +10,12 @@ import 'package:curlymax/store.dart';
 class NoteStore extends Store {
   NoteStore(super.prefs, {required super.client});
   final saved = <String>[];
+  List<RecordData> noteRows = [];
   int noteReads = 0;
   @override
   Future<List<RecordData>> notes(String video) async {
     noteReads++;
-    return [];
+    return noteRows;
   }
 
   @override
@@ -26,6 +27,42 @@ class NoteStore extends Store {
   }) async {
     saved.add(body);
     return id!;
+  }
+}
+
+class HistoryStore extends Store {
+  HistoryStore(super.prefs, {required super.client});
+  int attemptReads = 0;
+  final attemptRows = <RecordData>[
+    {
+      'quiz_id': 'q',
+      'score': 2,
+      'total': 3,
+      'points': 200,
+      'submitted_at': '2026-12-09T10:00:00Z',
+    },
+  ];
+  @override
+  bool get signedIn => true;
+  @override
+  Future<List<RecordData>> attempts() async {
+    attemptReads++;
+    return attemptRows;
+  }
+}
+
+class RefreshTrackingStore extends Store {
+  RefreshTrackingStore(
+    super.prefs, {
+    required super.client,
+    required super.backendUrl,
+  });
+  int refreshCalls = 0;
+  @override
+  Future<void> refresh() async {
+    refreshCalls++;
+    error = null;
+    notifyListeners();
   }
 }
 
@@ -48,6 +85,19 @@ void main() {
   test('Playlist counts read naturally', () {
     expect(videoCountLabel(1), '1 video');
     expect(videoCountLabel(2), '2 videos');
+  });
+  test('Quiz scorecard counts unique quizzes and retries separately', () {
+    final totals = quizScoreTotals([
+      {'quiz_id': 'a', 'score': 2, 'total': 3, 'points': 200},
+      {'quiz_id': 'a', 'score': 3, 'total': 3, 'points': 350},
+      {'quiz_id': 'b', 'score': 1, 'total': 2, 'points': 100},
+    ]);
+    expect(totals.quizzesCompleted, 2);
+    expect(totals.attempts, 3);
+    expect(totals.correct, 6);
+    expect(totals.wrong, 2);
+    expect(totals.points, 650);
+    expect(totals.accuracy, 75);
   });
   test(
     'Channel logos prefer a manual override and fall back to the automatic YouTube logo',
@@ -366,6 +416,78 @@ void main() {
     expect(noteStore.noteReads, 1);
     noteStore.dispose();
   });
+
+  testWidgets(
+    'Note cards reveal actions on tap and keep New note uncluttered',
+    (tester) async {
+      final noteStore = NoteStore(
+        await SharedPreferences.getInstance(),
+        client: client,
+      );
+      noteStore.noteRows = [
+        {
+          'id': 'n1',
+          'body': 'A useful lesson to remember',
+          'updated_at': '2026-12-10T10:00:00Z',
+        },
+        {
+          'id': 'n2',
+          'body': 'Another learning note',
+          'updated_at': '2026-12-10T11:00:00Z',
+        },
+      ];
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: NotesPanel(store: noteStore, video: 'v'),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('New note'), findsOneWidget);
+      expect(find.byTooltip('Refresh notes'), findsNothing);
+      expect(find.text('Edit'), findsNothing);
+      expect(find.text('Delete'), findsNothing);
+      final firstCard = find
+          .ancestor(
+            of: find.text('A useful lesson to remember'),
+            matching: find.byType(Card),
+          )
+          .first;
+      final compactHeight = tester.getSize(firstCard).height;
+      expect(compactHeight, lessThan(128));
+      await tester.tap(find.text('A useful lesson to remember'));
+      await tester.pumpAndSettle();
+      expect(find.text('Edit'), findsOneWidget);
+      expect(find.text('Delete'), findsOneWidget);
+      expect(tester.getSize(firstCard).height, greaterThan(compactHeight));
+      await tester.tap(find.text('Another learning note'));
+      await tester.pumpAndSettle();
+      expect(find.text('Edit'), findsOneWidget);
+      expect(find.text('Delete'), findsOneWidget);
+      await tester.tap(find.text('Edit'));
+      await tester.pumpAndSettle();
+      expect(find.text('Save note'), findsOneWidget);
+      await tester.tap(find.byTooltip('Done editing'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Delete'));
+      await tester.pumpAndSettle();
+      expect(find.text('Delete this note?'), findsOneWidget);
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      tester.view.physicalSize = const Size(320, 700);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      tester.binding.platformDispatcher.textScaleFactorTestValue = 2;
+      addTearDown(
+        tester.binding.platformDispatcher.clearTextScaleFactorTestValue,
+      );
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      noteStore.dispose();
+    },
+  );
 
   testWidgets(
     'Mobile playlist selection filters compact cards and exposes play semantics',
@@ -717,6 +839,15 @@ void main() {
     await tester.pumpWidget(home());
     await tester.pumpAndSettle();
     expect(find.byType(NavigationBar), findsOneWidget);
+    expect(
+      tester
+          .widgetList<AnimatedSwitcher>(find.byType(AnimatedSwitcher))
+          .any(
+            (switcher) =>
+                switcher.duration == const Duration(milliseconds: 250),
+          ),
+      isTrue,
+    );
     await tester.tap(find.text('Quizzes').last);
     await tester.pumpAndSettle();
     expect(find.text('Check your Flutter knowledge'), findsOneWidget);
@@ -770,4 +901,146 @@ void main() {
     expect(find.byType(NavigationDestination), findsNWidgets(4));
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('Quiz scores live in Quizzes and not Settings', (tester) async {
+    final history = HistoryStore(
+      await SharedPreferences.getInstance(),
+      client: client,
+    );
+    addTearDown(history.dispose);
+    history.channels = [
+      {'id': 'c', 'name': 'Channel'},
+    ];
+    history.videos = [
+      {
+        'id': 'v',
+        'channel_id': 'c',
+        'title': 'Lesson',
+        'youtube_id': 'abcdefghijk',
+      },
+    ];
+    history.quizzes = [
+      {'id': 'q', 'video_id': 'v', 'title': 'Lesson quiz'},
+    ];
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Home(store: history, notifications: notifications),
+      ),
+    );
+    await tester.tap(find.text('Quizzes').last);
+    await tester.pumpAndSettle();
+    expect(find.text('Your scorecard'), findsOneWidget);
+    expect(find.text('Completed quizzes'), findsOneWidget);
+    expect(find.text('Correct answers'), findsOneWidget);
+    expect(find.text('Wrong answers'), findsOneWidget);
+    expect(find.text('200 points earned'), findsOneWidget);
+    expect(find.text('67% accuracy'), findsOneWidget);
+    await tester.scrollUntilVisible(find.text('2 / 3'), 240);
+    expect(find.text('2 / 3'), findsOneWidget);
+    await tester.tap(find.text('Settings').last);
+    await tester.pumpAndSettle();
+    expect(find.text('Your scorecard'), findsNothing);
+    history.attemptRows.add({
+      'quiz_id': 'q',
+      'score': 3,
+      'total': 3,
+      'points': 350,
+      'submitted_at': '2026-12-09T11:00:00Z',
+    });
+    await tester.tap(find.text('Quizzes').last);
+    await tester.pumpAndSettle();
+    expect(find.text('550 points earned'), findsOneWidget);
+    expect(history.attemptReads, 2);
+  });
+
+  testWidgets(
+    'Channel avatar shows refresh and connection status in theme colors',
+    (tester) async {
+      store.channels = [
+        {'id': 'c', 'name': 'Channel'},
+      ];
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: curlyTheme(Brightness.dark),
+          home: Home(store: store, notifications: notifications),
+        ),
+      );
+      await tester.pumpAndSettle();
+      var ring = tester.widget<CircularProgressIndicator>(
+        find.byKey(const Key('channel-status-ring')),
+      );
+      final button = find.ancestor(
+        of: find.byKey(const Key('channel-status-ring')),
+        matching: find.byType(IconButton),
+      );
+      expect(tester.getSize(button), const Size(48, 48));
+      expect(
+        tester.getCenter(find.byKey(const Key('channel-status-ring'))),
+        tester.getCenter(find.byType(ChannelAvatar)),
+      );
+      expect(ring.value, 1);
+      expect(ring.color, const Color(0xFFCEFF5E));
+      store.loading = true;
+      store.notifyListeners();
+      await tester.pump();
+      ring = tester.widget<CircularProgressIndicator>(
+        find.byKey(const Key('channel-status-ring')),
+      );
+      expect(ring.value, isNull);
+      store.loading = false;
+      store.error = 'Can’t reach CURLYmax';
+      store.notifyListeners();
+      await tester.pumpAndSettle();
+      ring = tester.widget<CircularProgressIndicator>(
+        find.byKey(const Key('channel-status-ring')),
+      );
+      expect(ring.value, 1);
+      expect(ring.color, curlyTheme(Brightness.dark).colorScheme.error);
+    },
+  );
+
+  testWidgets(
+    'Home keeps latest upload visible and retries from channel icon',
+    (tester) async {
+      store.dispose();
+      final tracking = RefreshTrackingStore(
+        await SharedPreferences.getInstance(),
+        client: client,
+        backendUrl: 'https://unit.test',
+      );
+      store = tracking;
+      store.channels = [
+        {'id': 'c', 'name': 'CURLYmax'},
+      ];
+      store.videos = [
+        {
+          'id': 'v',
+          'channel_id': 'c',
+          'title': 'Latest lesson',
+          'youtube_id': 'abcdefghijk',
+        },
+      ];
+      store.error = 'Can’t reach CURLYmax. Saved catalog may be out of date.';
+      await tester.pumpWidget(home());
+      await tester.pumpAndSettle();
+      expect(find.text('LATEST UPLOAD'), findsOneWidget);
+      expect(find.text('Latest lesson'), findsWidgets);
+      expect(find.text('Retry connection'), findsNothing);
+      await tester.tap(find.byTooltip('Channel connection issue'));
+      await tester.pumpAndSettle();
+      expect(find.byType(AlertDialog), findsOneWidget);
+      expect(find.text(store.error!), findsOneWidget);
+      expect(find.text('Choose channel'), findsOneWidget);
+      await tester.tap(find.text('Try again'));
+      await tester.pumpAndSettle();
+      expect(tracking.refreshCalls, 1);
+      expect(find.text('LATEST UPLOAD'), findsOneWidget);
+
+      store.loading = true;
+      store.notifyListeners();
+      await tester.pump();
+      expect(find.byType(LinearProgressIndicator), findsNothing);
+      expect(find.text('LATEST UPLOAD'), findsOneWidget);
+    },
+  );
 }

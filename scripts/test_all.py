@@ -11,6 +11,9 @@ parser.add_argument('--with-database', action='store_true')
 args = parser.parse_args()
 commands = [
     ([sys.executable, 'scripts/secret_scan.py'], root),
+    ([sys.executable, 'security/verify_integrity.py'], root),
+    ([sys.executable, 'security/test_skill_security.py'], root),
+    ([sys.executable, 'security/skill_audit.py', '--project-only', '--check-project'], root),
     # Root analysis also visits the nested dashboard package. Prepare both
     # package configurations first, including on a clean CI checkout.
     (['flutter', 'pub', 'get'], root),

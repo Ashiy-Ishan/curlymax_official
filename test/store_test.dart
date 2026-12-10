@@ -64,6 +64,10 @@ void main() {
           'item_id': videoId,
         });
         expect(
+          notificationDestination({'kind': 'announcement', 'item_id': videoId}),
+          {'kind': 'announcement', 'item_id': videoId},
+        );
+        expect(
           notificationDestination({'kind': 'url', 'item_id': videoId}),
           isNull,
         );
@@ -147,18 +151,21 @@ void main() {
     },
   );
 
-  test('Deleting a note reports when the server removed no owned row', () async {
-    await authenticate();
-    await expectLater(store.deleteNote('note-id'), throwsStateError);
-    expect(requests.single.url.queryParameters['id'], 'eq.note-id');
-    expect(requests.single.url.queryParameters['user_id'], 'eq.$userId');
-    respond = (request) async => http.Response(
-      '[{"id":"note-id"}]',
-      200,
-      headers: {'content-type': 'application/json'},
-    );
-    await store.deleteNote('note-id');
-  });
+  test(
+    'Deleting a note reports when the server removed no owned row',
+    () async {
+      await authenticate();
+      await expectLater(store.deleteNote('note-id'), throwsStateError);
+      expect(requests.single.url.queryParameters['id'], 'eq.note-id');
+      expect(requests.single.url.queryParameters['user_id'], 'eq.$userId');
+      respond = (request) async => http.Response(
+        '[{"id":"note-id"}]',
+        200,
+        headers: {'content-type': 'application/json'},
+      );
+      await store.deleteNote('note-id');
+    },
+  );
 
   test(
     'Quiz submission calls the grading RPC and returns its score verbatim',
@@ -187,10 +194,38 @@ void main() {
     },
   );
 
+  test('Attempt history loads past the first server page', () async {
+    await authenticate();
+    respond = (request) async {
+      final offset = int.parse(request.url.queryParameters['offset'] ?? '0');
+      final rows = offset == 0
+          ? List.generate(
+              500,
+              (i) => {'id': 'attempt-$i', 'score': 1, 'total': 2},
+            )
+          : [
+              {'id': 'attempt-500', 'score': 2, 'total': 2},
+            ];
+      return http.Response(
+        jsonEncode(rows),
+        200,
+        headers: {'content-type': 'application/json'},
+      );
+    };
+    final history = await store.attempts();
+    expect(history.length, 501);
+    final pages = requests
+        .where((r) => r.url.path.endsWith('/attempts'))
+        .toList();
+    expect(pages.map((r) => r.url.queryParameters['offset']), ['0', '500']);
+    expect(pages.every((r) => r.url.queryParameters['limit'] == '500'), isTrue);
+  });
+
   test('Notes are sent to Supabase without a client-supplied owner', () async {
     await authenticate();
     respond = (r) async => http.Response(
-      jsonEncode({'id': 'note-id'}), 201,
+      jsonEncode({'id': 'note-id'}),
+      201,
       headers: {'content-type': 'application/json'},
     );
     expect(await store.saveNote(videoId, '  A private thought  '), 'note-id');

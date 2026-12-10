@@ -9,7 +9,8 @@ import 'config.dart';
 import 'store.dart';
 
 RecordData? notificationDestination(Map<String, dynamic> data) {
-  if (!{'video', 'quiz'}.contains(data['kind']) || data['item_id'] is! String) {
+  if (!{'video', 'quiz', 'announcement'}.contains(data['kind']) ||
+      data['item_id'] is! String) {
     return null;
   }
   final id = data['item_id'] as String;
@@ -99,7 +100,7 @@ class Notifications extends ChangeNotifier {
             const AndroidNotificationChannel(
               'curlymax_updates',
               'CURLYmax updates',
-              description: 'New videos and quizzes',
+              description: 'New videos, quizzes and announcements',
               importance: Importance.high,
             ),
           );
@@ -174,7 +175,7 @@ class Notifications extends ChangeNotifier {
           android: AndroidNotificationDetails(
             'curlymax_updates',
             'CURLYmax updates',
-            channelDescription: 'New videos and quizzes',
+            channelDescription: 'New videos, quizzes and announcements',
             importance: Importance.high,
             priority: Priority.high,
           ),

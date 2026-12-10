@@ -3,6 +3,71 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:curlymax_dashboard/main.dart';
 
 void main() {
+  testWidgets('Existing event time is shown in local editing format', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Scaffold(
+          body: ContentForm(
+            table: 'announcements',
+            row: {
+              'title': 'Live lesson',
+              'details': 'Join us',
+              'event_at': '2027-01-02T12:00:00Z',
+            },
+            data: {},
+          ),
+        ),
+      ),
+    );
+    final field = tester.widget<TextFormField>(
+      find.widgetWithText(TextFormField, 'Event time (optional)'),
+    );
+    expect(field.controller!.text, isNot(contains('Z')));
+    expect(field.controller!.text, isNot(contains('T')));
+  });
+  testWidgets('Announcement form saves event details as a draft', (
+    tester,
+  ) async {
+    RecordData? saved;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (context) => Scaffold(
+            body: TextButton(
+              onPressed: () async => saved = await showDialog<RecordData>(
+                context: context,
+                builder: (_) =>
+                    const ContentForm(table: 'announcements', data: {}),
+              ),
+              child: const Text('New announcement'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('New announcement'));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.widgetWithText(TextFormField, 'Title'),
+      'Live lesson',
+    );
+    await tester.enterText(
+      find.widgetWithText(TextFormField, 'Details'),
+      'Join the learning session.',
+    );
+    await tester.enterText(
+      find.widgetWithText(TextFormField, 'Event time (optional)'),
+      '2027-01-02 18:00',
+    );
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+    expect(saved?['status'], 'draft');
+    expect(saved?['title'], 'Live lesson');
+    expect(saved?['details'], 'Join the learning session.');
+    expect(saved?['event_at'], isNotNull);
+  });
   testWidgets(
     'One-form quiz saves a draft and safely remaps optional choices',
     (tester) async {

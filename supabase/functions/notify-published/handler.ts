@@ -11,7 +11,7 @@ type Dependencies = {
 export function messageFor(event: Event) {
   return { message: {
     topic: 'curlymax_public',
-    notification: { title: event.kind === 'quiz' ? 'New Video Quiz Available!' : 'A new video on CURLYmax', body: event.title },
+    notification: { title: event.kind === 'announcement' ? 'CURLYmax announcement' : event.kind === 'quiz' ? 'New Video Quiz Available!' : 'A new video on CURLYmax', body: event.title },
     data: { kind: event.kind, item_id: event.item_id, event_id: event.id },
     android: { priority: 'HIGH', collapse_key: event.id,
       notification: { tag: event.id, channel_id: 'curlymax_updates' } },

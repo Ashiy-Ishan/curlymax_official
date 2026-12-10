@@ -5,6 +5,9 @@
 build/
 coverage/
 **/__pycache__/
+*.pyc
+.pytest_cache/
+node_modules/
 *.log
 *.apk
 *.aab
@@ -37,6 +40,9 @@ dashboard/config.json
 # Generated reports and local tooling state
 /artifacts/
 /graphify-out/
+/security/
+.SETUP.md
+/AGENTS.md
 supabase/.temp/
 supabase/.branches/
 

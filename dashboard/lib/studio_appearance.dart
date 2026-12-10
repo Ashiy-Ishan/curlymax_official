@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+double studioDialogWidth(BuildContext context, double maxWidth) =>
+    (MediaQuery.sizeOf(context).width - 72).clamp(0.0, maxWidth).toDouble();
+
 ThemeData studioTheme(Brightness brightness) {
   final dark = brightness == Brightness.dark;
   final scheme =
@@ -181,10 +184,12 @@ Future<void> showStudioPreferences(BuildContext context) async {
 Future<void> showStudioGuide(BuildContext context) => showDialog<void>(
   context: context,
   builder: (context) => AlertDialog(
+    insetPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 16),
+    contentPadding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
     title: const Text('Welcome to your Studio'),
-    content: const SizedBox(
-      width: 480,
-      child: SingleChildScrollView(
+    content: SizedBox(
+      width: studioDialogWidth(context, 480),
+      child: const SingleChildScrollView(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -207,7 +212,11 @@ Future<void> showStudioGuide(BuildContext context) => showDialog<void>(
             ),
             SizedBox(height: 12),
             Text(
-              '4. Check Alerts after publishing. Pending alerts need the configured server sender; refreshing this app does not send them.',
+              '4. In Announcements, save event details as a draft, then publish to show them in the viewer inbox and queue one alert.',
+            ),
+            SizedBox(height: 12),
+            Text(
+              '5. Check Alerts after publishing. Pending alerts need the configured server sender; refreshing this app does not send them.',
             ),
             SizedBox(height: 12),
             Text(

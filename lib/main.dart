@@ -160,6 +160,40 @@ class _CurlyAppState extends State<CurlyApp> with WidgetsBindingObserver {
     }
     routing = true;
     try {
+      if (d['kind'] == 'announcement') {
+        RecordData? announcement;
+        try {
+          announcement = await store.announcement('${d['item_id']}');
+        } catch (_) {
+          notice(
+            nav.currentContext!,
+            'Announcement saved. Reconnect and try again.',
+          );
+          return;
+        }
+        if (announcement == null) {
+          await store.clearPending();
+          notice(
+            nav.currentContext!,
+            'This announcement is no longer published.',
+          );
+          return;
+        }
+        await store.clearPending();
+        if (store.signedIn && d['event_id'] is String) {
+          unawaited(
+            store.markNotificationRead(d['event_id']).catchError((_) {}),
+          );
+        }
+        nav.currentState!.popUntil((route) => route.isFirst);
+        nav.currentState!.push(
+          MaterialPageRoute(
+            builder: (_) =>
+                AnnouncementDetailScreen(announcement: announcement!),
+          ),
+        );
+        return;
+      }
       await store.refresh();
       final kind = d['kind'] ?? 'video';
       RecordData? quiz;
@@ -414,6 +448,39 @@ Widget label(String text) => Builder(
 
 String videoCountLabel(int count) => count == 1 ? '1 video' : '$count videos';
 
+typedef QuizScoreTotals = ({
+  int quizzesCompleted,
+  int attempts,
+  int correct,
+  int wrong,
+  int points,
+  int accuracy,
+});
+
+QuizScoreTotals quizScoreTotals(List<RecordData> attempts) {
+  final completed = <Object>{};
+  var correct = 0, wrong = 0, points = 0;
+  for (final attempt in attempts) {
+    if (attempt['quiz_id'] != null) completed.add(attempt['quiz_id']);
+    final rawTotal = (attempt['total'] as num?)?.toInt() ?? 0;
+    final total = rawTotal < 0 ? 0 : rawTotal;
+    final score = ((attempt['score'] as num?)?.toInt() ?? 0).clamp(0, total);
+    correct += score;
+    wrong += total - score;
+    final earned = (attempt['points'] as num?)?.toInt() ?? 0;
+    if (earned > 0) points += earned;
+  }
+  final answered = correct + wrong;
+  return (
+    quizzesCompleted: completed.length,
+    attempts: attempts.length,
+    correct: correct,
+    wrong: wrong,
+    points: points,
+    accuracy: answered == 0 ? 0 : (correct * 100 / answered).round(),
+  );
+}
+
 String? channelLogoUrl(RecordData? channel) {
   for (final field in ['avatar_url', 'youtube_avatar_url']) {
     final value = channel?[field];
@@ -473,6 +540,53 @@ class ChannelAvatar extends StatelessWidget {
   }
 }
 
+class ChannelStatusRing extends StatelessWidget {
+  const ChannelStatusRing({
+    super.key,
+    required this.channel,
+    required this.loading,
+    required this.error,
+  });
+  final RecordData? channel;
+  final bool loading;
+  final String? error;
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final reducedMotion = MediaQuery.disableAnimationsOf(context);
+    return Semantics(
+      label: loading
+          ? 'Refreshing channel library'
+          : error == null
+          ? 'Channel library connected'
+          : 'Channel updates unavailable',
+      child: SizedBox.square(
+        dimension: 48,
+        child: Stack(
+          alignment: Alignment.center,
+          children: [
+            SizedBox.square(
+              dimension: 44,
+              child: CircularProgressIndicator(
+                key: const Key('channel-status-ring'),
+                value: loading && !reducedMotion
+                    ? null
+                    : loading
+                    ? .75
+                    : 1,
+                strokeWidth: 2.5,
+                color: error == null || loading ? scheme.primary : scheme.error,
+                backgroundColor: scheme.outlineVariant,
+              ),
+            ),
+            Center(child: ChannelAvatar(channel: channel)),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 class Home extends StatefulWidget {
   const Home({
     super.key,
@@ -489,6 +603,8 @@ class Home extends StatefulWidget {
 
 class _HomeState extends State<Home> {
   String? channel, section, playlist;
+  String? _attemptsUser;
+  Future<List<RecordData>>? _attemptsFuture;
   int selectedTab = 0;
   bool get browsingPlaylists => selectedTab == 1;
   PlaylistOrder playlistOrder = PlaylistOrder.youtube;
@@ -583,10 +699,44 @@ class _HomeState extends State<Home> {
     await store.prefs.setString(_channelPreference, chosen);
   }
 
+  Future<void> showChannelConnectionDialog() async {
+    final choice = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        alignment: Alignment.topRight,
+        insetPadding: const EdgeInsets.fromLTRB(16, 64, 16, 16),
+        title: const Text('Channel updates unavailable'),
+        content: Text(store.error ?? 'Check your connection and try again.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, 'channels'),
+            child: const Text('Choose channel'),
+          ),
+          FilledButton.icon(
+            onPressed: () => Navigator.pop(dialogContext, 'retry'),
+            icon: const Icon(Icons.refresh),
+            label: const Text('Try again'),
+          ),
+        ],
+      ),
+    );
+    if (!mounted) return;
+    if (choice == 'retry') {
+      unawaited(store.refresh());
+    } else if (choice == 'channels') {
+      await chooseChannel();
+    }
+  }
+
   @override
   Widget build(BuildContext context) => AnimatedBuilder(
     animation: store,
     builder: (context, _) {
+      final user = store.db.auth.currentUser?.id;
+      if (!store.signedIn || user != _attemptsUser) {
+        _attemptsUser = user;
+        _attemptsFuture = null;
+      }
       final selectedChannel = activeChannels.any((c) => c['id'] == channel)
           ? channel
           : activeChannels.firstOrNull?['id'];
@@ -677,350 +827,370 @@ class _HomeState extends State<Home> {
                     ),
                   ),
                   IconButton(
-                    tooltip: 'Choose channel',
-                    onPressed: chooseChannel,
-                    icon: ChannelAvatar(
+                    tooltip: store.error == null
+                        ? 'Choose channel'
+                        : 'Channel connection issue',
+                    onPressed: store.error == null
+                        ? chooseChannel
+                        : showChannelConnectionDialog,
+                    padding: EdgeInsets.zero,
+                    constraints: const BoxConstraints.tightFor(
+                      width: 48,
+                      height: 48,
+                    ),
+                    icon: ChannelStatusRing(
                       channel: activeChannels
                           .where((c) => c['id'] == selectedChannel)
                           .firstOrNull,
+                      loading: store.loading,
+                      error: store.error,
                     ),
                   ),
                 ],
               ),
-        body: selectedTab == 3
-            ? AccountScreen(
-                store: store,
-                notifications: widget.notifications,
-                embedded: true,
-              )
-            : selectedTab == 2
-            ? quizCatalog(selectedChannel)
-            : RefreshIndicator(
-                onRefresh: store.refresh,
-                child: Center(
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 850),
-                    child: CustomScrollView(
-                      key: PageStorageKey(
-                        browsingPlaylists ? 'videos' : 'home',
-                      ),
-                      physics: const AlwaysScrollableScrollPhysics(),
-                      slivers: [
-                        SliverToBoxAdapter(
-                          child: Padding(
-                            padding: const EdgeInsets.fromLTRB(20, 12, 20, 8),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                label('WATCH. LEARN. MAKE IT YOURS.'),
-                                const SizedBox(height: 12),
-                                const Text(
-                                  'Your next idea starts here.',
-                                  style: TextStyle(
-                                    fontSize: 26,
-                                    height: 1.12,
-                                    fontWeight: FontWeight.w800,
-                                    letterSpacing: -1.5,
-                                  ),
+        body: AnimatedSwitcher(
+          duration: MediaQuery.disableAnimationsOf(context)
+              ? Duration.zero
+              : const Duration(milliseconds: 250),
+          transitionBuilder: (child, animation) => FadeTransition(
+            opacity: animation,
+            child: SlideTransition(
+              position: Tween<Offset>(
+                begin: const Offset(0.025, 0),
+                end: Offset.zero,
+              ).animate(animation),
+              child: child,
+            ),
+          ),
+          child: KeyedSubtree(
+            key: ValueKey(selectedTab),
+            child: selectedTab == 3
+                ? AccountScreen(
+                    store: store,
+                    notifications: widget.notifications,
+                    embedded: true,
+                  )
+                : selectedTab == 2
+                ? quizCatalog(selectedChannel)
+                : RefreshIndicator(
+                    onRefresh: store.refresh,
+                    child: Center(
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 850),
+                        child: CustomScrollView(
+                          key: PageStorageKey(
+                            browsingPlaylists ? 'videos' : 'home',
+                          ),
+                          physics: const AlwaysScrollableScrollPhysics(),
+                          slivers: [
+                            SliverToBoxAdapter(
+                              child: Padding(
+                                padding: const EdgeInsets.fromLTRB(
+                                  20,
+                                  12,
+                                  20,
+                                  8,
                                 ),
-                                const SizedBox(height: 12),
-                                Text(
-                                  store.channels
-                                          .where(
-                                            (c) => c['id'] == selectedChannel,
-                                          )
-                                          .firstOrNull?['handle'] ??
-                                      'Your next idea starts here',
-                                  style: TextStyle(
-                                    color: Theme.of(
-                                      context,
-                                    ).colorScheme.onSurfaceVariant,
-                                  ),
-                                ),
-                                const SizedBox(height: 24),
-                                if (store.loading)
-                                  const LinearProgressIndicator(minHeight: 2),
-                                if (store.error != null)
-                                  Padding(
-                                    padding: const EdgeInsets.symmetric(
-                                      vertical: 12,
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    label('WATCH. LEARN. MAKE IT YOURS.'),
+                                    const SizedBox(height: 12),
+                                    const Text(
+                                      'Your next idea starts here.',
+                                      style: TextStyle(
+                                        fontSize: 26,
+                                        height: 1.12,
+                                        fontWeight: FontWeight.w800,
+                                        letterSpacing: -1.5,
+                                      ),
                                     ),
-                                    child: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
-                                        Text(
-                                          store.error!,
-                                          style: const TextStyle(
-                                            color: Colors.orangeAccent,
-                                          ),
-                                        ),
-                                        TextButton.icon(
-                                          onPressed: store.refresh,
-                                          icon: const Icon(Icons.refresh),
-                                          label: const Text('Retry connection'),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                const SizedBox(height: 16),
-                                if (browsingPlaylists)
-                                  const SizedBox(height: 12),
-                                if (!browsingPlaylists &&
-                                    channelVideos.isNotEmpty) ...[
-                                  label('LATEST UPLOAD'),
-                                  const SizedBox(height: 12),
-                                  VideoCard(
-                                    video: channelVideos.first,
-                                    featured: true,
-                                    onTap: () => open(channelVideos.first),
-                                  ),
-                                  const SizedBox(height: 28),
-                                ],
-                                if (!browsingPlaylists) ...[
-                                  const Text(
-                                    'Trending',
-                                    style: TextStyle(
-                                      fontSize: 22,
-                                      fontWeight: FontWeight.w700,
-                                    ),
-                                  ),
-                                  const SizedBox(height: 6),
-                                  Text(
-                                    'Popular on this channel · ranked by total YouTube views',
-                                    style: TextStyle(
-                                      color: Theme.of(
-                                        context,
-                                      ).colorScheme.onSurfaceVariant,
-                                    ),
-                                  ),
-                                  const SizedBox(height: 12),
-                                  if (popular.isEmpty)
+                                    const SizedBox(height: 12),
                                     Text(
-                                      'View counts are not available yet.',
+                                      store.channels
+                                              .where(
+                                                (c) =>
+                                                    c['id'] == selectedChannel,
+                                              )
+                                              .firstOrNull?['handle'] ??
+                                          'Your next idea starts here',
                                       style: TextStyle(
                                         color: Theme.of(
                                           context,
                                         ).colorScheme.onSurfaceVariant,
                                       ),
                                     ),
-                                  ...popular.map(
-                                    (video) => Padding(
-                                      padding: const EdgeInsets.only(
-                                        bottom: 10,
+                                    const SizedBox(height: 24),
+                                    if (browsingPlaylists)
+                                      const SizedBox(height: 12),
+                                    if (!browsingPlaylists &&
+                                        channelVideos.isNotEmpty) ...[
+                                      label('LATEST UPLOAD'),
+                                      const SizedBox(height: 12),
+                                      VideoCard(
+                                        video: channelVideos.first,
+                                        featured: true,
+                                        onTap: () => open(channelVideos.first),
                                       ),
-                                      child: CompactVideoCard(
-                                        video: video,
-                                        onTap: () => open(video),
+                                      const SizedBox(height: 28),
+                                    ],
+                                    if (!browsingPlaylists) ...[
+                                      const Text(
+                                        'Trending',
+                                        style: TextStyle(
+                                          fontSize: 22,
+                                          fontWeight: FontWeight.w700,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 6),
+                                      Text(
+                                        'Popular on this channel · ranked by total YouTube views',
+                                        style: TextStyle(
+                                          color: Theme.of(
+                                            context,
+                                          ).colorScheme.onSurfaceVariant,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 12),
+                                      if (popular.isEmpty)
+                                        Text(
+                                          'View counts are not available yet.',
+                                          style: TextStyle(
+                                            color: Theme.of(
+                                              context,
+                                            ).colorScheme.onSurfaceVariant,
+                                          ),
+                                        ),
+                                      ...popular.map(
+                                        (video) => Padding(
+                                          padding: const EdgeInsets.only(
+                                            bottom: 10,
+                                          ),
+                                          child: CompactVideoCard(
+                                            video: video,
+                                            onTap: () => open(video),
+                                          ),
+                                        ),
+                                      ),
+                                      const SizedBox(height: 24),
+                                    ],
+                                    Text(
+                                      browsingPlaylists
+                                          ? 'Your playlists'
+                                          : 'Latest videos',
+                                      style: TextStyle(
+                                        fontSize: 22,
+                                        fontWeight: FontWeight.w700,
                                       ),
                                     ),
-                                  ),
-                                  const SizedBox(height: 24),
-                                ],
-                                Text(
-                                  browsingPlaylists
-                                      ? 'Your playlists'
-                                      : 'Latest videos',
-                                  style: TextStyle(
-                                    fontSize: 22,
-                                    fontWeight: FontWeight.w700,
-                                  ),
-                                ),
-                                const SizedBox(height: 12),
-                                if (browsingPlaylists)
-                                  Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      if (channelPlaylists.isNotEmpty) ...[
-                                        FeaturedPlaylistCarousel(
-                                          key: ValueKey(selectedChannel),
-                                          playlists: channelPlaylists,
-                                          store: store,
-                                          channelId: selectedChannel,
-                                        ),
-                                        const SizedBox(height: 16),
-                                        SingleChildScrollView(
-                                          scrollDirection: Axis.horizontal,
-                                          child: Row(
-                                            children: [
-                                              Padding(
+                                    const SizedBox(height: 12),
+                                    if (browsingPlaylists)
+                                      Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          if (channelPlaylists.isNotEmpty) ...[
+                                            FeaturedPlaylistCarousel(
+                                              key: ValueKey(selectedChannel),
+                                              playlists: channelPlaylists,
+                                              store: store,
+                                              channelId: selectedChannel,
+                                            ),
+                                            const SizedBox(height: 16),
+                                            SingleChildScrollView(
+                                              scrollDirection: Axis.horizontal,
+                                              child: Row(
+                                                children: [
+                                                  Padding(
+                                                    padding:
+                                                        const EdgeInsets.only(
+                                                          right: 8,
+                                                        ),
+                                                    child: ChoiceChip(
+                                                      label: const Text('All'),
+                                                      selected:
+                                                          selectedPlaylist ==
+                                                          null,
+                                                      onSelected: (_) =>
+                                                          setState(
+                                                            () => playlist =
+                                                                'all',
+                                                          ),
+                                                    ),
+                                                  ),
+                                                  ...channelPlaylists.map(
+                                                    (p) => Padding(
+                                                      padding:
+                                                          const EdgeInsets.only(
+                                                            right: 8,
+                                                          ),
+                                                      child: ChoiceChip(
+                                                        label: Text(
+                                                          p['title'] ??
+                                                              'Playlist',
+                                                        ),
+                                                        selected:
+                                                            p['id'] ==
+                                                            selectedPlaylist,
+                                                        onSelected: (_) =>
+                                                            setState(
+                                                              () => playlist =
+                                                                  p['id'],
+                                                            ),
+                                                      ),
+                                                    ),
+                                                  ),
+                                                ],
+                                              ),
+                                            ),
+                                          ],
+                                          if (channelPlaylists.isNotEmpty) ...[
+                                            const SizedBox(height: 24),
+                                            AnimatedSwitcher(
+                                              duration:
+                                                  MediaQuery.disableAnimationsOf(
+                                                    context,
+                                                  )
+                                                  ? Duration.zero
+                                                  : const Duration(
+                                                      milliseconds: 200,
+                                                    ),
+                                              child: Text(
+                                                key: ValueKey(selectedPlaylist),
+                                                selectedPlaylist == null
+                                                    ? 'All videos'
+                                                    : channelPlaylists.firstWhere(
+                                                            (p) =>
+                                                                p['id'] ==
+                                                                selectedPlaylist,
+                                                          )['title'] ??
+                                                          'Playlist',
+                                                style: const TextStyle(
+                                                  fontSize: 20,
+                                                  fontWeight: FontWeight.w700,
+                                                ),
+                                              ),
+                                            ),
+                                            Text(
+                                              videoCountLabel(videos.length),
+                                            ),
+                                          ],
+                                          if (selectedPlaylist != null) ...[
+                                            DropdownButton<PlaylistOrder>(
+                                              isExpanded: true,
+                                              value: playlistOrder,
+                                              onChanged: (value) {
+                                                if (value != null) {
+                                                  setState(
+                                                    () => playlistOrder = value,
+                                                  );
+                                                }
+                                              },
+                                              items: const [
+                                                DropdownMenuItem(
+                                                  value: PlaylistOrder.youtube,
+                                                  child: Text(
+                                                    'YouTube playlist order',
+                                                  ),
+                                                ),
+                                                DropdownMenuItem(
+                                                  value: PlaylistOrder.newest,
+                                                  child: Text('Newest first'),
+                                                ),
+                                                DropdownMenuItem(
+                                                  value: PlaylistOrder.oldest,
+                                                  child: Text('Oldest first'),
+                                                ),
+                                              ],
+                                            ),
+                                          ],
+                                        ],
+                                      )
+                                    else
+                                      SingleChildScrollView(
+                                        scrollDirection: Axis.horizontal,
+                                        child: Row(
+                                          children: [
+                                            ChoiceChip(
+                                              label: const Text('All videos'),
+                                              selected: selectedSection == null,
+                                              onSelected: (_) => setState(
+                                                () => section = null,
+                                              ),
+                                            ),
+                                            const SizedBox(width: 8),
+                                            ...sections.map(
+                                              (s) => Padding(
                                                 padding: const EdgeInsets.only(
                                                   right: 8,
                                                 ),
                                                 child: ChoiceChip(
-                                                  label: const Text('All'),
+                                                  label: Text(s['name']),
                                                   selected:
-                                                      selectedPlaylist == null,
+                                                      s['id'] ==
+                                                      selectedSection,
                                                   onSelected: (_) => setState(
-                                                    () => playlist = 'all',
+                                                    () => section = s['id'],
                                                   ),
                                                 ),
                                               ),
-                                              ...channelPlaylists.map(
-                                                (p) => Padding(
-                                                  padding:
-                                                      const EdgeInsets.only(
-                                                        right: 8,
-                                                      ),
-                                                  child: ChoiceChip(
-                                                    label: Text(
-                                                      p['title'] ?? 'Playlist',
-                                                    ),
-                                                    selected:
-                                                        p['id'] ==
-                                                        selectedPlaylist,
-                                                    onSelected: (_) => setState(
-                                                      () => playlist = p['id'],
-                                                    ),
-                                                  ),
-                                                ),
-                                              ),
-                                            ],
-                                          ),
-                                        ),
-                                      ],
-                                      if (channelPlaylists.isNotEmpty) ...[
-                                        const SizedBox(height: 24),
-                                        AnimatedSwitcher(
-                                          duration:
-                                              MediaQuery.disableAnimationsOf(
-                                                context,
-                                              )
-                                              ? Duration.zero
-                                              : const Duration(
-                                                  milliseconds: 200,
-                                                ),
-                                          child: Text(
-                                            key: ValueKey(selectedPlaylist),
-                                            selectedPlaylist == null
-                                                ? 'All videos'
-                                                : channelPlaylists.firstWhere(
-                                                        (p) =>
-                                                            p['id'] ==
-                                                            selectedPlaylist,
-                                                      )['title'] ??
-                                                      'Playlist',
-                                            style: const TextStyle(
-                                              fontSize: 20,
-                                              fontWeight: FontWeight.w700,
-                                            ),
-                                          ),
-                                        ),
-                                        Text(videoCountLabel(videos.length)),
-                                      ],
-                                      if (selectedPlaylist != null) ...[
-                                        DropdownButton<PlaylistOrder>(
-                                          isExpanded: true,
-                                          value: playlistOrder,
-                                          onChanged: (value) {
-                                            if (value != null) {
-                                              setState(
-                                                () => playlistOrder = value,
-                                              );
-                                            }
-                                          },
-                                          items: const [
-                                            DropdownMenuItem(
-                                              value: PlaylistOrder.youtube,
-                                              child: Text(
-                                                'YouTube playlist order',
-                                              ),
-                                            ),
-                                            DropdownMenuItem(
-                                              value: PlaylistOrder.newest,
-                                              child: Text('Newest first'),
-                                            ),
-                                            DropdownMenuItem(
-                                              value: PlaylistOrder.oldest,
-                                              child: Text('Oldest first'),
                                             ),
                                           ],
                                         ),
-                                      ],
-                                    ],
-                                  )
-                                else
-                                  SingleChildScrollView(
-                                    scrollDirection: Axis.horizontal,
-                                    child: Row(
-                                      children: [
-                                        ChoiceChip(
-                                          label: const Text('All videos'),
-                                          selected: selectedSection == null,
-                                          onSelected: (_) =>
-                                              setState(() => section = null),
-                                        ),
-                                        const SizedBox(width: 8),
-                                        ...sections.map(
-                                          (s) => Padding(
-                                            padding: const EdgeInsets.only(
-                                              right: 8,
-                                            ),
-                                            child: ChoiceChip(
-                                              label: Text(s['name']),
-                                              selected:
-                                                  s['id'] == selectedSection,
-                                              onSelected: (_) => setState(
-                                                () => section = s['id'],
-                                              ),
-                                            ),
-                                          ),
-                                        ),
-                                      ],
-                                    ),
+                                      ),
+                                    const SizedBox(height: 8),
+                                  ],
+                                ),
+                              ),
+                            ),
+                            if (videos.isEmpty && !store.loading)
+                              SliverFillRemaining(
+                                hasScrollBody: false,
+                                child: EmptyState(
+                                  icon: Icons.video_library_outlined,
+                                  title: browsingPlaylists
+                                      ? (channelPlaylists.isEmpty
+                                            ? 'No playlists yet'
+                                            : 'This playlist is waiting for videos')
+                                      : 'Something good is on the way',
+                                  message:
+                                      'Published videos will appear here. Pull down to refresh.',
+                                ),
+                              ),
+                            SliverPadding(
+                              padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
+                              sliver: SliverList.builder(
+                                itemCount: videos.length,
+                                itemBuilder: (_, i) => Padding(
+                                  padding: const EdgeInsets.only(bottom: 12),
+                                  child: CompactVideoCard(
+                                    video: videos[i],
+                                    onTap: () => open(videos[i]),
                                   ),
-                                const SizedBox(height: 8),
-                              ],
-                            ),
-                          ),
-                        ),
-                        if (videos.isEmpty && !store.loading)
-                          SliverFillRemaining(
-                            hasScrollBody: false,
-                            child: EmptyState(
-                              icon: Icons.video_library_outlined,
-                              title: browsingPlaylists
-                                  ? (channelPlaylists.isEmpty
-                                        ? 'No playlists yet'
-                                        : 'This playlist is waiting for videos')
-                                  : 'Something good is on the way',
-                              message:
-                                  'Published videos will appear here. Pull down to refresh.',
-                            ),
-                          ),
-                        SliverPadding(
-                          padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
-                          sliver: SliverList.builder(
-                            itemCount: videos.length,
-                            itemBuilder: (_, i) => Padding(
-                              padding: const EdgeInsets.only(bottom: 12),
-                              child: CompactVideoCard(
-                                video: videos[i],
-                                onTap: () => open(videos[i]),
+                                ),
                               ),
                             ),
-                          ),
-                        ),
-                        SliverToBoxAdapter(
-                          child: Padding(
-                            padding: EdgeInsets.fromLTRB(24, 0, 24, 28),
-                            child: Text(
-                              'Made for curious minds.  /  CURLYmax',
-                              style: TextStyle(
-                                color: Theme.of(
-                                  context,
-                                ).colorScheme.onSurfaceVariant,
-                                fontSize: 12,
+                            SliverToBoxAdapter(
+                              child: Padding(
+                                padding: EdgeInsets.fromLTRB(24, 0, 24, 28),
+                                child: Text(
+                                  'Made for curious minds.  /  CURLYmax',
+                                  style: TextStyle(
+                                    color: Theme.of(
+                                      context,
+                                    ).colorScheme.onSurfaceVariant,
+                                    fontSize: 12,
+                                  ),
+                                ),
                               ),
                             ),
-                          ),
+                          ],
                         ),
-                      ],
+                      ),
                     ),
                   ),
-                ),
-              ),
+          ),
+        ),
         bottomNavigationBar: DecoratedBox(
           decoration: BoxDecoration(
             border: Border(
@@ -1031,8 +1201,10 @@ class _HomeState extends State<Home> {
           ),
           child: NavigationBar(
             selectedIndex: selectedTab,
-            onDestinationSelected: (index) =>
-                setState(() => selectedTab = index),
+            onDestinationSelected: (index) => setState(() {
+              if (index == 2 && selectedTab != 2) _attemptsFuture = null;
+              selectedTab = index;
+            }),
             destinations: const [
               NavigationDestination(
                 icon: Icon(Icons.home_outlined),
@@ -1060,6 +1232,175 @@ class _HomeState extends State<Home> {
       );
     },
   );
+
+  Widget _scoreMetric(double width, int value, String title, IconData icon) {
+    final scheme = Theme.of(context).colorScheme;
+    return SizedBox(
+      width: width,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: scheme.surface,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: scheme.outlineVariant),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.all(12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Icon(icon, size: 20, color: scheme.primary),
+              const SizedBox(height: 8),
+              Text('$value', style: Theme.of(context).textTheme.titleLarge),
+              Text(title, style: TextStyle(color: scheme.onSurfaceVariant)),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _scorecard(List<RecordData> attempts) {
+    final totals = quizScoreTotals(attempts);
+    final scheme = Theme.of(context).colorScheme;
+    return Card(
+      color: scheme.primaryContainer,
+      child: Padding(
+        padding: const EdgeInsets.all(18),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Your scorecard',
+              style: Theme.of(context).textTheme.titleLarge,
+            ),
+            const SizedBox(height: 4),
+            Text(
+              'All channels · retries included in answer totals',
+              style: TextStyle(color: scheme.onPrimaryContainer),
+            ),
+            const SizedBox(height: 18),
+            Text(
+              '${totals.points} points earned',
+              style: Theme.of(context).textTheme.headlineMedium,
+            ),
+            const SizedBox(height: 8),
+            Text(
+              '${totals.accuracy}% accuracy',
+              style: TextStyle(color: scheme.onPrimaryContainer),
+            ),
+            const SizedBox(height: 8),
+            Semantics(
+              label:
+                  '${totals.accuracy} percent accuracy across ${totals.attempts} attempts',
+              child: LinearProgressIndicator(
+                value: totals.accuracy / 100,
+                minHeight: 8,
+                borderRadius: BorderRadius.circular(8),
+                color: scheme.primary,
+                backgroundColor: scheme.surface,
+              ),
+            ),
+            const SizedBox(height: 16),
+            LayoutBuilder(
+              builder: (context, limits) {
+                final width = (limits.maxWidth - 8) / 2;
+                return Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    _scoreMetric(
+                      width,
+                      totals.quizzesCompleted,
+                      'Completed quizzes',
+                      Icons.check_circle_outline,
+                    ),
+                    _scoreMetric(
+                      width,
+                      totals.attempts,
+                      'Attempts',
+                      Icons.replay_outlined,
+                    ),
+                    _scoreMetric(
+                      width,
+                      totals.correct,
+                      'Correct answers',
+                      Icons.check_rounded,
+                    ),
+                    _scoreMetric(
+                      width,
+                      totals.wrong,
+                      'Wrong answers',
+                      Icons.close_rounded,
+                    ),
+                  ],
+                );
+              },
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _attemptCard(RecordData attempt) {
+    final score = (attempt['score'] as num?)?.toInt() ?? 0;
+    final total = (attempt['total'] as num?)?.toInt() ?? 0;
+    final wrong = total > score ? total - score : 0;
+    final points = (attempt['points'] as num?)?.toInt() ?? 0;
+    final when = DateTime.tryParse(
+      '${attempt['submitted_at'] ?? ''}',
+    )?.toLocal();
+    final date = when == null
+        ? 'Completed quiz'
+        : MaterialLocalizations.of(context).formatMediumDate(when);
+    final title =
+        store.quizzes
+            .where((quiz) => quiz['id'] == attempt['quiz_id'])
+            .firstOrNull?['title'] ??
+        'Past quiz';
+    return Card(
+      child: ListTile(
+        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+        title: Text('$title'),
+        subtitle: Text(
+          '$date · $score correct · $wrong wrong · $points points',
+        ),
+        trailing: Text(
+          '$score / $total',
+          style: TextStyle(
+            color: Theme.of(context).colorScheme.primary,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+      ),
+    );
+  }
+
+  void _openAllAttempts(List<RecordData> attempts) {
+    final identity = store.db.auth.currentUser?.id;
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => Scaffold(
+          appBar: AppBar(title: const Text('All quiz attempts')),
+          body: AnimatedBuilder(
+            animation: store,
+            builder: (context, _) =>
+                !store.signedIn || store.db.auth.currentUser?.id != identity
+                ? const Center(
+                    child: Text('Sign in to view your quiz history.'),
+                  )
+                : ListView.builder(
+                    padding: const EdgeInsets.all(16),
+                    itemCount: attempts.length,
+                    itemBuilder: (_, index) => _attemptCard(attempts[index]),
+                  ),
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget quizCatalog(String? selectedChannel) {
     final videosById = {
       for (final video in store.videos)
@@ -1075,7 +1416,10 @@ class _HomeState extends State<Home> {
             ).compareTo(Store.uploadTime(videosById[a['video_id']]!)),
           );
     return RefreshIndicator(
-      onRefresh: store.refresh,
+      onRefresh: () async {
+        await store.refresh();
+        if (mounted) setState(() => _attemptsFuture = null);
+      },
       child: ListView(
         key: const PageStorageKey('quizzes'),
         physics: const AlwaysScrollableScrollPhysics(),
@@ -1092,6 +1436,56 @@ class _HomeState extends State<Home> {
             ),
           ),
           const SizedBox(height: 24),
+          if (store.signedIn)
+            FutureBuilder<List<RecordData>>(
+              future: _attemptsFuture ??= store.attempts(),
+              builder: (context, snapshot) {
+                if (snapshot.connectionState != ConnectionState.done) {
+                  return const Center(child: CircularProgressIndicator());
+                }
+                if (snapshot.hasError) {
+                  return ErrorPanel(
+                    onRetry: () => setState(() => _attemptsFuture = null),
+                  );
+                }
+                return _scorecard(snapshot.data ?? []);
+              },
+            )
+          else
+            Card(
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Save your progress',
+                      style: Theme.of(context).textTheme.titleMedium,
+                    ),
+                    const SizedBox(height: 8),
+                    const Text(
+                      'Sign in to keep quiz scores and notes across your devices.',
+                    ),
+                    const SizedBox(height: 12),
+                    FilledButton.tonal(
+                      onPressed: () => Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => AuthScreen(store: store),
+                        ),
+                      ),
+                      child: const Text('Sign in'),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          const SizedBox(height: 24),
+          Text(
+            'Quizzes on this channel',
+            style: Theme.of(context).textTheme.titleLarge,
+          ),
+          const SizedBox(height: 8),
           if (quizzes.isEmpty)
             const EmptyState(
               icon: Icons.quiz_outlined,
@@ -1106,9 +1500,24 @@ class _HomeState extends State<Home> {
                   horizontal: 16,
                   vertical: 8,
                 ),
-                leading: Icon(
-                  Icons.quiz_outlined,
-                  color: Theme.of(context).colorScheme.primary,
+                leading: ClipRRect(
+                  borderRadius: BorderRadius.circular(10),
+                  child: SizedBox(
+                    width: 72,
+                    height: 56,
+                    child: Image.network(
+                      'https://i.ytimg.com/vi/${video['youtube_id']}/mqdefault.jpg',
+                      fit: BoxFit.cover,
+                      excludeFromSemantics: true,
+                      errorBuilder: (_, e, st) => ColoredBox(
+                        color: Theme.of(context).colorScheme.primaryContainer,
+                        child: Icon(
+                          Icons.quiz_outlined,
+                          color: Theme.of(context).colorScheme.primary,
+                        ),
+                      ),
+                    ),
+                  ),
                 ),
                 title: Text('${quiz['title'] ?? 'Quiz'}'),
                 subtitle: Text('${video['title'] ?? 'Video lesson'}'),
@@ -1119,22 +1528,69 @@ class _HomeState extends State<Home> {
               ),
             );
           }),
+          if (store.signedIn) ...[
+            const SizedBox(height: 24),
+            Text(
+              'Recent attempts',
+              style: Theme.of(context).textTheme.titleLarge,
+            ),
+            const SizedBox(height: 8),
+            FutureBuilder<List<RecordData>>(
+              future: _attemptsFuture ??= store.attempts(),
+              builder: (context, snapshot) {
+                if (snapshot.connectionState != ConnectionState.done) {
+                  return const Center(child: CircularProgressIndicator());
+                }
+                if (snapshot.hasError) {
+                  return ErrorPanel(
+                    onRetry: () => setState(() => _attemptsFuture = null),
+                  );
+                }
+                if (snapshot.data!.isEmpty) {
+                  return const Padding(
+                    padding: EdgeInsets.symmetric(vertical: 16),
+                    child: Text(
+                      'No scores yet. Pick a quiz above to get started.',
+                    ),
+                  );
+                }
+                final attempts = snapshot.data!;
+                return Column(
+                  children: [
+                    ...attempts.take(3).map(_attemptCard),
+                    if (attempts.length > 3)
+                      TextButton.icon(
+                        onPressed: () => _openAllAttempts(attempts),
+                        icon: const Icon(Icons.history),
+                        label: const Text('View all attempts'),
+                      ),
+                  ],
+                );
+              },
+            ),
+          ],
         ],
       ),
     );
   }
 
-  void open(RecordData video, {RecordData? quiz}) => Navigator.push(
-    context,
-    MaterialPageRoute(
-      builder: (_) => VideoScreen(
-        store: store,
-        video: video,
-        initialTab: quiz == null ? 0 : 2,
-        openQuiz: quiz,
+  Future<void> open(RecordData video, {RecordData? quiz}) async {
+    await Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => VideoScreen(
+          store: store,
+          video: video,
+          initialTab: quiz == null ? 0 : 2,
+          openQuiz: quiz,
+        ),
       ),
-    ),
-  );
+    );
+    if (mounted) {
+      _attemptsFuture = null;
+      if (selectedTab == 2) setState(() {});
+    }
+  }
 }
 
 enum PlaylistOrder { youtube, newest, oldest }
@@ -2605,6 +3061,7 @@ class NotesPanel extends StatefulWidget {
 class _NotesPanelState extends State<NotesPanel> {
   late Future<List<RecordData>> rows;
   bool saving = false;
+  String? expandedNoteId;
   @override
   void initState() {
     super.initState();
@@ -2689,11 +3146,6 @@ class _NotesPanelState extends State<NotesPanel> {
                 ),
               ),
             ),
-            IconButton(
-              tooltip: 'Refresh notes',
-              onPressed: reload,
-              icon: const Icon(Icons.refresh),
-            ),
             FilledButton.icon(
               onPressed: saving ? null : edit,
               icon: const Icon(Icons.add),
@@ -2722,57 +3174,89 @@ class _NotesPanelState extends State<NotesPanel> {
                 reload();
                 await rows;
               },
-              child: ListView(
+              child: ListView.builder(
                 padding: const EdgeInsets.all(16),
-                children: snapshot.data!
-                    .map(
-                      (n) => Card(
-                        child: Padding(
-                          padding: const EdgeInsets.all(16),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                n['body'],
-                                style: const TextStyle(height: 1.5),
+                itemCount: snapshot.data!.length,
+                itemBuilder: (context, index) {
+                  final note = snapshot.data![index];
+                  final date = DateTime.tryParse('${note['updated_at'] ?? ''}');
+                  final id = '${note['id']}';
+                  final expanded = expandedNoteId == id;
+                  return Card(
+                    clipBehavior: Clip.antiAlias,
+                    child: AnimatedSize(
+                      duration: MediaQuery.disableAnimationsOf(context)
+                          ? Duration.zero
+                          : const Duration(milliseconds: 220),
+                      alignment: Alignment.topCenter,
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Semantics(
+                            hint: expanded
+                                ? 'Hide note actions'
+                                : 'Show note actions',
+                            child: ListTile(
+                              dense: true,
+                              contentPadding: const EdgeInsets.symmetric(
+                                horizontal: 14,
+                                vertical: 4,
                               ),
-                              if (DateTime.tryParse('${n['updated_at'] ?? ''}')
-                                  case final date?)
-                                Text(
-                                  MaterialLocalizations.of(
-                                    context,
-                                  ).formatCompactDate(date.toLocal()),
-                                ),
-                              const SizedBox(height: 8),
-                              Row(
-                                mainAxisAlignment: MainAxisAlignment.end,
-                                children: [
-                                  IconButton(
-                                    tooltip: 'Edit note',
-                                    onPressed: () => edit(n),
-                                    icon: const Icon(
-                                      Icons.edit_outlined,
-                                      size: 20,
-                                    ),
-                                  ),
-                                  IconButton(
-                                    tooltip: 'Delete note',
-                                    icon: const Icon(
-                                      Icons.delete_outline,
-                                      size: 20,
-                                    ),
-                                    onPressed: saving
-                                        ? null
-                                        : () => removeNote(n),
-                                  ),
-                                ],
+                              title: Text(
+                                '${note['body']}',
+                                maxLines: expanded ? null : 2,
+                                overflow: expanded
+                                    ? TextOverflow.visible
+                                    : TextOverflow.ellipsis,
                               ),
-                            ],
+                              subtitle: date == null
+                                  ? null
+                                  : Text(
+                                      MaterialLocalizations.of(
+                                        context,
+                                      ).formatCompactDate(date.toLocal()),
+                                    ),
+                              trailing: Icon(
+                                expanded
+                                    ? Icons.expand_less
+                                    : Icons.expand_more,
+                              ),
+                              onTap: () => setState(
+                                () => expandedNoteId = expanded ? null : id,
+                              ),
+                            ),
                           ),
-                        ),
+                          if (expanded)
+                            Padding(
+                              padding: const EdgeInsets.fromLTRB(12, 0, 12, 4),
+                              child: Align(
+                                alignment: Alignment.centerRight,
+                                child: Wrap(
+                                  spacing: 8,
+                                  children: [
+                                    TextButton.icon(
+                                      onPressed: saving
+                                          ? null
+                                          : () => edit(note),
+                                      icon: const Icon(Icons.edit_outlined),
+                                      label: const Text('Edit'),
+                                    ),
+                                    TextButton.icon(
+                                      onPressed: saving
+                                          ? null
+                                          : () => removeNote(note),
+                                      icon: const Icon(Icons.delete_outline),
+                                      label: const Text('Delete'),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                        ],
                       ),
-                    )
-                    .toList(),
+                    ),
+                  );
+                },
               ),
             );
           },
@@ -3399,7 +3883,7 @@ class _AccountScreenState extends State<AccountScreen> {
                 const Divider(height: 1),
                 ListTile(
                   leading: const Icon(Icons.info_outline),
-                  title: const Text('CURLYmax 1.0.1'),
+                  title: const Text('CURLYmax 1.4.1'),
                   subtitle: const Text('Videos, quizzes and private notes'),
                 ),
                 ListTile(
@@ -3475,67 +3959,6 @@ class _AccountScreenState extends State<AccountScreen> {
               ],
             ),
           ),
-          if (widget.store.signedIn) ...[
-            const SizedBox(height: 28),
-            const Text(
-              'Your quiz journey',
-              style: TextStyle(fontSize: 22, fontWeight: FontWeight.w700),
-            ),
-            const SizedBox(height: 12),
-            FutureBuilder<List<RecordData>>(
-              future: widget.store.attempts(),
-              builder: (context, snapshot) {
-                if (snapshot.connectionState != ConnectionState.done) {
-                  return const Center(child: CircularProgressIndicator());
-                }
-                if (snapshot.hasError) {
-                  return ErrorPanel(onRetry: () => setState(() {}));
-                }
-                if (snapshot.data!.isEmpty) {
-                  return Padding(
-                    padding: EdgeInsets.symmetric(vertical: 20),
-                    child: Text(
-                      'No scores yet. Find a quiz on a video to get started.',
-                      style: TextStyle(
-                        color: Theme.of(context).colorScheme.onSurfaceVariant,
-                      ),
-                    ),
-                  );
-                }
-                return Column(
-                  children: snapshot.data!
-                      .map(
-                        (a) => Card(
-                          child: ListTile(
-                            leading: Icon(
-                              Icons.check_circle_outline,
-                              color: Theme.of(context).colorScheme.primary,
-                            ),
-                            title: Text(
-                              widget.store.quizzes
-                                      .where((q) => q['id'] == a['quiz_id'])
-                                      .firstOrNull?['title'] ??
-                                  'Quiz attempt',
-                            ),
-                            subtitle: Text(
-                              a['submitted_at'].toString().split('T').first,
-                            ),
-                            trailing: Text(
-                              '${a['score']} / ${a['total']}',
-                              style: TextStyle(
-                                color: Theme.of(context).colorScheme.primary,
-                                fontSize: 20,
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                          ),
-                        ),
-                      )
-                      .toList(),
-                );
-              },
-            ),
-          ],
           const SizedBox(height: 32),
           Text(
             'Videos play through YouTube. Notes are private to your account. Quiz submissions are scored securely on the server.',

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'studio_appearance.dart';
 
 /// Owner-only RPCs enforce permission independently of this interface.
 class YoutubeWorkspace extends StatefulWidget {
@@ -323,9 +324,11 @@ class _YoutubeSettingsFormState extends State<YoutubeSettingsForm> {
 
   @override
   Widget build(BuildContext context) => AlertDialog(
+    insetPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 16),
+    contentPadding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
     title: Text('Connect ${widget.channel['name']}'),
     content: SizedBox(
-      width: 500,
+      width: studioDialogWidth(context, 500),
       child: SingleChildScrollView(
         child: Form(
           key: form,

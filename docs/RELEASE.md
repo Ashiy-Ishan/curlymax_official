@@ -1,6 +1,6 @@
 # Android release guide
 
-The viewer source is CURLYmax 1.0.1. Rebuild signed artifacts after any source change; files already in `artifacts/` may be older. Builds are release candidates for testing, not evidence of Play approval or completed device validation.
+The viewer source is CURLYmax 1.4.1+8. Rebuild signed artifacts after any source change; files already in `artifacts/` may be older. Builds are release candidates for testing, not evidence of Play approval or completed device validation.
 
 ## Files to distribute
 
@@ -12,7 +12,7 @@ The viewer source is CURLYmax 1.0.1. Rebuild signed artifacts after any source c
 
 The bundle version code comes from `pubspec.yaml`; each subsequent Play upload must use a higher code. Split APKs have ABI offsets. Do not mix sideloaded ABI builds and Play upgrades without checking version codes and signing certificates.
 
-The current local 1.0.1+9 outputs are in `artifacts/1.0.1-build9/`, with `SHA256SUMS`. This folder is ignored by Git. The arm64 APK is for modern physical phones; the AAB is for Play Console. Check Play Console's highest existing version code before uploading the bundle.
+The previous 1.0.1+9 outputs are in `artifacts/1.0.1-build9/`, with `SHA256SUMS`; they do not contain the current 1.4.1+8 source. This folder is ignored by Git. Rebuild before distributing an APK or uploading an AAB, and check Play Console's highest existing version code first.
 
 ## Build again
 
@@ -66,3 +66,5 @@ Official references checked 19 November 2026:
 Existing installations through migration 008 use the additive `supabase/migrations/202611190009_release_security.sql`, then deploy `notify-published`. Both were applied to the configured live project on 19 November 2026. Fresh installations use `supabase/install.sql`. Never rerun the fresh-install script over production data.
 
 The notification worker now checks publication visibility immediately before sending, claims five events, bounds requests and reports receipt-persistence failures. An FCM acceptance is not proof of delivery on a phone. Do not blindly resend ambiguous sends. See the audit and verification reports for limits.
+
+For the announcement update, apply `supabase/migrations/202612090011_announcements.sql` to an existing project before distributing the new viewer or Studio builds. Deploy the updated `notify-published` function for announcement push text, then test draft visibility, publication, inbox tabs, and a notification tap on a physical device. The live project has not been upgraded by a local source build.

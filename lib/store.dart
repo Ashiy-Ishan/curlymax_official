@@ -292,6 +292,16 @@ class Store extends ChangeNotifier {
         .timeout(const Duration(seconds: 10));
   }
 
+  Future<RecordData?> announcement(String id) async {
+    return await db
+        .from('announcements')
+        .select()
+        .eq('id', id)
+        .eq('status', 'published')
+        .maybeSingle()
+        .timeout(const Duration(seconds: 20));
+  }
+
   Future<void> signInWithEmail(String email, String password) async {
     await db.auth.signInWithPassword(email: email.trim(), password: password);
   }
@@ -468,7 +478,9 @@ class Store extends ChangeNotifier {
         .select('id')
         .timeout(const Duration(seconds: 20));
     if (deleted.isEmpty) {
-      throw StateError('This note was not deleted. Refresh your notes and sign in again if needed.');
+      throw StateError(
+        'This note was not deleted. Refresh your notes and sign in again if needed.',
+      );
     }
   }
 
@@ -521,17 +533,24 @@ class Store extends ChangeNotifier {
   Future<List<RecordData>> attempts() async {
     _requireSignIn();
     final identity = db.auth.currentUser!.id;
-    final result = List<RecordData>.from(
-      await db
-          .from('attempts')
-          .select()
-          .order('submitted_at', ascending: false)
-          .timeout(const Duration(seconds: 20)),
-    );
-    if (disposed || db.auth.currentUser?.id != identity) {
-      throw StateError('Account changed. Reopen your private data.');
+    const pageSize = 500;
+    final result = <RecordData>[];
+    for (var offset = 0; ; offset += pageSize) {
+      final page = List<RecordData>.from(
+        await db
+            .from('attempts')
+            .select()
+            .order('submitted_at', ascending: false)
+            .order('id')
+            .range(offset, offset + pageSize - 1)
+            .timeout(const Duration(seconds: 20)),
+      );
+      if (disposed || db.auth.currentUser?.id != identity) {
+        throw StateError('Account changed. Reopen your private data.');
+      }
+      result.addAll(page);
+      if (page.length < pageSize) return result;
     }
-    return result;
   }
 
   @override

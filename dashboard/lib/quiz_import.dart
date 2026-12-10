@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
+import 'studio_appearance.dart';
 
 const quizJsonExample = '''{
   "title": "Video knowledge check",
@@ -112,9 +113,11 @@ class _QuizImportDialogState extends State<QuizImportDialog> {
   Widget build(BuildContext context) => PopScope(
     canPop: !uploading,
     child: AlertDialog(
+      insetPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 16),
+      contentPadding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
       title: const Text('Import quiz JSON'),
       content: SizedBox(
-        width: 650,
+        width: studioDialogWidth(context, 650),
         child: SingleChildScrollView(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,

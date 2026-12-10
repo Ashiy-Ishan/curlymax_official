@@ -29,6 +29,12 @@ test('quiz payload uses only the public topic and validated item destination', (
   assert.deepEqual(value.data, { kind: 'quiz', item_id: event.item_id, event_id: event.id });
   assert.equal(value.android.notification.tag, event.id);
 });
+test('announcement alert uses its details while keeping a validated item destination', () => {
+  const value = messageFor({ ...event, kind: 'announcement', title: 'Live lesson', details: 'Saturday at 6 PM' }).message;
+  assert.equal(value.notification.title, 'CURLYmax announcement');
+  assert.equal(value.notification.body, 'Live lesson');
+  assert.deepEqual(value.data, { kind: 'announcement', item_id: event.item_id, event_id: event.id });
+});
 test('successful publication is claimed and sent once; acceptance is persisted', async () => {
   const { handler, calls } = fixture();
   const result = await handler(request());

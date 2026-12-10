@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'youtube_workspace.dart';
 import 'quiz_import.dart';
 import 'studio_appearance.dart';
+import 'studio_video_card.dart';
 import 'google_auth.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -14,6 +15,7 @@ const tables = [
   'sections',
   'videos',
   'quizzes',
+  'announcements',
   'Notifications',
   'playlists',
   'YouTube',
@@ -23,6 +25,7 @@ const navigationLabels = [
   'Sections',
   'Videos',
   'Quizzes',
+  'Announcements',
   'Alerts',
   'Playlists',
   'YouTube',
@@ -32,9 +35,20 @@ const navigationIcons = [
   Icons.folder,
   Icons.play_circle,
   Icons.quiz,
+  Icons.campaign_outlined,
   Icons.notifications,
   Icons.playlist_play,
   Icons.sync,
+];
+const addLabels = [
+  'Add channel',
+  'Add section',
+  'Add video',
+  'Add quiz',
+  'Add announcement',
+  '',
+  'Add playlist',
+  '',
 ];
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -198,6 +212,7 @@ class _StudioState extends State<Studio> with WidgetsBindingObserver {
       'sections',
       'videos',
       'quizzes',
+      'announcements',
       'playlists',
       'playlist_videos',
     ]) {
@@ -329,6 +344,7 @@ class _StudioState extends State<Studio> with WidgetsBindingObserver {
         'sections',
         'videos',
         'quizzes',
+        'announcements',
         'playlists',
       ]) {
         final rows = <RecordData>[];
@@ -345,11 +361,12 @@ class _StudioState extends State<Studio> with WidgetsBindingObserver {
                   .timeout(const Duration(seconds: 20)),
             );
           } catch (_) {
-            if (t != 'playlists') rethrow;
+            if (t != 'playlists' && t != 'announcements') rethrow;
             if (currentOwner(generation)) {
               setState(
-                () => error =
-                    'Playlists could not load. Other catalog content is available; refresh to retry.',
+                () => error = t == 'announcements'
+                    ? 'Announcements could not load. Apply migration 011 if it is missing, or check your connection. Existing catalog content is available.'
+                    : 'Playlists could not load. Other catalog content is available; refresh to retry.',
               );
             }
             break;
@@ -673,7 +690,13 @@ class _StudioState extends State<Studio> with WidgetsBindingObserver {
               excludeFromSemantics: true,
             ),
             const SizedBox(width: 8),
-            Text(compact ? 'CURLYmax' : 'CURLYmax Studio'),
+            Flexible(
+              child: Text(
+                compact ? 'Studio' : 'CURLYmax Studio',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
           ],
         ),
         actions: [
@@ -718,28 +741,52 @@ class _StudioState extends State<Studio> with WidgetsBindingObserver {
               child: SafeArea(
                 child: ListView(
                   children: [
-                    const Padding(
-                      padding: EdgeInsets.all(24),
-                      child: Text(
-                        'Creator workspace',
-                        style: TextStyle(
-                          fontSize: 24,
-                          fontWeight: FontWeight.bold,
-                        ),
+                    Padding(
+                      padding: const EdgeInsets.all(24),
+                      child: Row(
+                        children: [
+                          Image.asset(
+                            'assets/curlymax_logo.png',
+                            width: 40,
+                            height: 40,
+                            excludeFromSemantics: true,
+                          ),
+                          const SizedBox(width: 12),
+                          const Expanded(
+                            child: Text(
+                              'CURLYmax Studio',
+                              style: TextStyle(
+                                fontSize: 22,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                     for (var i = 0; i < tables.length; i++)
                       ListTile(
                         selected: selected == i,
+                        selectedTileColor: Theme.of(
+                          context,
+                        ).colorScheme.primaryContainer,
+                        selectedColor: Theme.of(
+                          context,
+                        ).colorScheme.onPrimaryContainer,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
                         leading: Icon(navigationIcons[i]),
                         title: Text(navigationLabels[i]),
-                        onTap: () {
-                          setState(() {
-                            selected = i;
-                            search = '';
-                          });
-                          Navigator.pop(context);
-                        },
+                        onTap: busy
+                            ? null
+                            : () {
+                                setState(() {
+                                  selected = i;
+                                  search = '';
+                                });
+                                Navigator.pop(context);
+                              },
                       ),
                   ],
                 ),
@@ -753,6 +800,7 @@ class _StudioState extends State<Studio> with WidgetsBindingObserver {
               NavigationRail(
                 selectedIndex: selected,
                 labelType: NavigationRailLabelType.all,
+                scrollable: true,
                 onDestinationSelected: busy
                     ? null
                     : (i) => setState(() {
@@ -795,12 +843,14 @@ class _StudioState extends State<Studio> with WidgetsBindingObserver {
                                 FilledButton.icon(
                                   onPressed: busy ? null : () => edit(),
                                   icon: const Icon(Icons.add),
-                                  label: const Text('Add new'),
+                                  label: Text(addLabels[selected]),
                                 ),
                             ],
                           ),
                           const SizedBox(height: 16),
-                          if (table == 'videos' || table == 'quizzes')
+                          if (table == 'videos' ||
+                              table == 'quizzes' ||
+                              table == 'announcements')
                             Padding(
                               padding: const EdgeInsets.only(bottom: 16),
                               child: Wrap(
@@ -858,17 +908,57 @@ class _StudioState extends State<Studio> with WidgetsBindingObserver {
                                     child: Text(
                                       busy
                                           ? 'Loading…'
-                                          : 'No items. Add content or change your search.',
+                                          : search.isNotEmpty
+                                          ? 'No matches. Try another search.'
+                                          : table == 'announcements'
+                                          ? 'No announcements yet. Add one as a draft, then publish it.'
+                                          : table == 'Notifications'
+                                          ? 'No publication alerts yet.'
+                                          : 'No ${navigationLabels[selected].toLowerCase()} yet. Use ${addLabels[selected]} to get started.',
                                     ),
+                                  )
+                                : table == 'videos'
+                                ? GridView.builder(
+                                    gridDelegate:
+                                        SliverGridDelegateWithMaxCrossAxisExtent(
+                                          maxCrossAxisExtent: 420,
+                                          mainAxisExtent:
+                                              160 +
+                                              48 *
+                                                  (MediaQuery.textScalerOf(
+                                                        context,
+                                                      ).scale(1) -
+                                                      1),
+                                          crossAxisSpacing: 10,
+                                          mainAxisSpacing: 10,
+                                        ),
+                                    itemCount: rows.length,
+                                    itemBuilder: (_, i) {
+                                      final video = rows[i];
+                                      return StudioVideoCard(
+                                        video: video,
+                                        channel: label(
+                                          'channels',
+                                          video['channel_id'],
+                                        ),
+                                        section: label(
+                                          'sections',
+                                          video['section_id'],
+                                        ),
+                                        busy: busy,
+                                        onEdit: () => edit(video),
+                                        onDelete: () => remove(video),
+                                      );
+                                    },
                                   )
                                 : ListView.builder(
                                     itemCount: rows.length,
                                     itemBuilder: (_, i) {
                                       final r = rows[i];
-                                      final sub = table == 'videos'
-                                          ? '${label('channels', r['channel_id'])} / ${label('sections', r['section_id'])}\n${r['youtube_url']}\n${r['status']}'
-                                          : table == 'quizzes'
+                                      final sub = table == 'quizzes'
                                           ? '${label('videos', r['video_id'])}\n${r['status']}'
+                                          : table == 'announcements'
+                                          ? '${r['status']} · ${r['event_at'] ?? 'No event time'}\n${r['details'] ?? ''}'
                                           : table == 'sections'
                                           ? '${label('channels', r['channel_id'])} · ${r['active'] == true ? 'Active' : 'Hidden'}'
                                           : table == 'channels'
@@ -1002,13 +1092,26 @@ class _ContentFormState extends State<ContentForm> {
       'avatar_url',
       'title',
       'description',
+      'details',
+      'event_at',
+      'location',
+      'link_url',
       'youtube_url',
       'position',
       'youtube_playlist_id',
       'thumbnail_url',
     ]) {
+      final raw = r[k];
+      final localEvent = k == 'event_at'
+          ? DateTime.tryParse('$raw')?.toLocal()
+          : null;
       fields[k] = TextEditingController(
-        text: '${r[k] ?? (k == 'position' ? 0 : '')}',
+        text: localEvent == null
+            ? '${raw ?? (k == 'position' ? 0 : '')}'
+            : localEvent
+                  .toIso8601String()
+                  .substring(0, 16)
+                  .replaceFirst('T', ' '),
       );
     }
     channel = r['channel_id'];
@@ -1027,6 +1130,33 @@ class _ContentFormState extends State<ContentForm> {
     super.dispose();
   }
 
+  Future<void> chooseEventTime() async {
+    final current =
+        DateTime.tryParse(fields['event_at']!.text)?.toLocal() ??
+        DateTime.now();
+    final date = await showDatePicker(
+      context: context,
+      initialDate: current.year >= 1900 && current.year <= 2200
+          ? current
+          : DateTime.now(),
+      firstDate: DateTime(1900),
+      lastDate: DateTime(2200),
+    );
+    if (date == null || !mounted) return;
+    final time = await showTimePicker(
+      context: context,
+      initialTime: TimeOfDay.fromDateTime(current),
+    );
+    if (time == null || !mounted) return;
+    fields['event_at']!.text = DateTime(
+      date.year,
+      date.month,
+      date.day,
+      time.hour,
+      time.minute,
+    ).toIso8601String().substring(0, 16).replaceFirst('T', ' ');
+  }
+
   Widget field(
     String k,
     String title, {
@@ -1040,11 +1170,44 @@ class _ContentFormState extends State<ContentForm> {
       decoration: InputDecoration(
         labelText: title,
         border: const OutlineInputBorder(),
+        suffixIcon: k == 'event_at'
+            ? IconButton(
+                tooltip: 'Choose event date and time',
+                icon: const Icon(Icons.event),
+                onPressed: chooseEventTime,
+              )
+            : null,
       ),
       validator: (v) {
         if (required && (v == null || v.trim().isEmpty)) return 'Required';
+        if (widget.table == 'announcements') {
+          final maximum = switch (k) {
+            'title' || 'location' => 200,
+            'details' => 5000,
+            'link_url' => 1000,
+            _ => null,
+          };
+          if (maximum != null && (v?.trim().length ?? 0) > maximum) {
+            return 'Use at most $maximum characters';
+          }
+        }
         if (k == 'position' && int.tryParse(v ?? '') == null) {
           return 'Enter a whole number';
+        }
+        if (k == 'event_at' &&
+            (v?.trim().isNotEmpty ?? false) &&
+            DateTime.tryParse(v!.trim()) == null) {
+          return 'Use a valid date and time';
+        }
+        if (k == 'link_url' && (v?.trim().isNotEmpty ?? false)) {
+          final uri = Uri.tryParse(v!.trim());
+          if (uri == null ||
+              uri.scheme != 'https' ||
+              uri.host.isEmpty ||
+              uri.userInfo.isNotEmpty ||
+              uri.hasPort) {
+            return 'Use a public HTTPS link without credentials or port';
+          }
         }
         if (k == 'youtube_playlist_id' &&
             !RegExp(r'^[A-Za-z0-9_-]{10,100}$').hasMatch(v ?? '')) {
@@ -1097,10 +1260,15 @@ class _ContentFormState extends State<ContentForm> {
   @override
   Widget build(BuildContext context) {
     final t = widget.table;
+    final action = addLabels[tables.indexOf(t)];
     return AlertDialog(
-      title: Text('${widget.row == null ? 'Add' : 'Edit'} $t'),
+      insetPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 16),
+      contentPadding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+      title: Text(
+        widget.row == null ? action : action.replaceFirst('Add', 'Edit'),
+      ),
       content: SizedBox(
-        width: 620,
+        width: studioDialogWidth(context, 620),
         child: SingleChildScrollView(
           child: Form(
             key: form,
@@ -1145,8 +1313,24 @@ class _ContentFormState extends State<ContentForm> {
                     widget.data['videos'] ?? [],
                     (v) => setState(() => video = v),
                   ),
-                if (t == 'videos' || t == 'quizzes' || t == 'playlists')
+                if (t == 'videos' ||
+                    t == 'quizzes' ||
+                    t == 'playlists' ||
+                    t == 'announcements')
                   field('title', t == 'quizzes' ? 'Quiz title' : 'Title'),
+                if (t == 'announcements') ...[
+                  field('details', 'Details', lines: 5),
+                  field('event_at', 'Event time (optional)', required: false),
+                  field('location', 'Location (optional)', required: false),
+                  field(
+                    'link_url',
+                    'HTTPS event link (optional)',
+                    required: false,
+                  ),
+                  const Text(
+                    'Save a draft, then publish when ready. Publishing alerts viewers now; the event time is information, not a scheduled reminder.',
+                  ),
+                ],
                 if (t == 'quizzes' && widget.row == null) ...[
                   field(
                     'prompt',
@@ -1238,6 +1422,7 @@ class _ContentFormState extends State<ContentForm> {
                   ),
                 ],
                 if (t == 'videos' ||
+                    (t == 'announcements' && widget.row != null) ||
                     (t == 'quizzes' && widget.row != null)) ...[
                   DropdownButtonFormField<String>(
                     initialValue: status,
@@ -1275,6 +1460,8 @@ class _ContentFormState extends State<ContentForm> {
                     ? ['name']
                     : t == 'videos'
                     ? ['title', 'youtube_url', 'description']
+                    : t == 'announcements'
+                    ? ['title', 'details', 'event_at', 'location', 'link_url']
                     : t == 'playlists'
                     ? [
                         'title',
@@ -1296,6 +1483,16 @@ class _ContentFormState extends State<ContentForm> {
               r['channel_id'] = channel;
             }
             if (t == 'videos') r['section_id'] = section;
+            if (t == 'announcements') {
+              r['event_at'] = fields['event_at']!.text.trim().isEmpty
+                  ? null
+                  : DateTime.parse(
+                      fields['event_at']!.text.trim(),
+                    ).toUtc().toIso8601String();
+              for (final key in ['location', 'link_url']) {
+                if ((r[key] as String).isEmpty) r[key] = null;
+              }
+            }
             if (t == 'quizzes') r['video_id'] = video;
             if (t == 'quizzes' && widget.row == null) {
               final supplied = List.generate(
@@ -1320,7 +1517,9 @@ class _ContentFormState extends State<ContentForm> {
               r['active'] = active;
               r['position'] = int.parse(fields['position']!.text);
             }
-            if (t == 'videos' || t == 'quizzes') r['status'] = status;
+            if (t == 'videos' || t == 'quizzes' || t == 'announcements') {
+              r['status'] = status;
+            }
             Navigator.pop(context, r);
           },
           child: const Text('Save'),
@@ -1353,9 +1552,11 @@ class _QuestionEditorState extends State<QuestionEditor> {
   bool get editable => widget.quiz['status'] == 'draft';
   @override
   Widget build(BuildContext context) => AlertDialog(
+    insetPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 16),
+    contentPadding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
     title: Text('Questions · ${widget.quiz['title']}'),
     content: SizedBox(
-      width: 700,
+      width: studioDialogWidth(context, 700),
       height: MediaQuery.sizeOf(context).height * .65,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,

@@ -13,7 +13,7 @@ def sql(text):
 try:
     subprocess.run(['docker','run','--pull=never','-d','--name',name,'--network','none','-e','POSTGRES_HOST_AUTH_METHOD=trust','postgres:15-alpine'],check=True,stdout=subprocess.DEVNULL)
     for _ in range(30):
-        ready = subprocess.run(['docker','exec',name,'pg_isready','-U','postgres'],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+        ready = subprocess.run(['docker','exec',name,'pg_isready','-h','127.0.0.1','-U','postgres'],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
         if ready.returncode == 0: break
         time.sleep(1)
     else: raise RuntimeError('Test database not ready')
@@ -52,6 +52,7 @@ try:
     end $$;""")
     print('PASS: atomic owner edits, private explanations and stale-run invalidation')
     print(sql((root/'test/sql/channel_avatar.sql').read_text()).splitlines()[-1])
+    print(sql((root/'test/sql/announcements.sql').read_text()).splitlines()[-1])
     print(sql((root/'test/sql/account_controls.sql').read_text()).splitlines()[-1])
 
 
