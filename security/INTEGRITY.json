@@ -1,0 +1,12 @@
+{
+  "android_skills": {
+    "source": "https://github.com/android/skills.git",
+    "plugin_version": "1.0.26",
+    "commit": "3b5552aefa4cdf0fe5996a002ff4dea7f0e14fe9"
+  },
+  "skillspector": {
+    "source": "https://pypi.org/project/skillspector/2.13.8/",
+    "version": "2.13.8",
+    "wheel_sha256": "ad3e91a23830434d798cba46d3cf7b431990f64e6b7397939713305e55da1332"
+  }
+}

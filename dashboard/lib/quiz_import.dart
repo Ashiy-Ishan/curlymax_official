@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
+import 'studio_video_card.dart';
 import 'studio_appearance.dart';
 
 const quizJsonExample = '''{
@@ -145,6 +146,20 @@ class _QuizImportDialogState extends State<QuizImportDialog> {
                     ? null
                     : (v) => setState(() => videoId = v),
               ),
+              if (videoId != null) ...[
+                const SizedBox(height: 12),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: StudioThumbnail(
+                    key: const ValueKey('studio-import-video-image'),
+                    url: videoImageUrl(
+                      widget.videos.firstWhere((v) => v['id'] == videoId),
+                    ),
+                    label: 'Selected video thumbnail',
+                    icon: Icons.play_arrow_rounded,
+                  ),
+                ),
+              ],
               const SizedBox(height: 12),
               TextField(
                 controller: controller,

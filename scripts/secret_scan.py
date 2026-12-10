@@ -38,10 +38,14 @@ def main():
     parser.add_argument('--history', action='store_true', help='Also scan text blobs in reachable Git history.')
     args = parser.parse_args()
     root = Path(__file__).resolve().parents[1]
-    paths = subprocess.check_output(['git', 'ls-files', '-z'], cwd=root).decode().split('\0')
+    tracked = subprocess.check_output(['git', 'ls-files', '-z'], cwd=root).decode().split('\0')
+    new = subprocess.check_output(
+        ['git', 'ls-files', '--others', '--exclude-standard', '-z'], cwd=root
+    ).decode().split('\0')
+    paths = sorted(set(filter(None, tracked + new)))
     problems = []
     scanned = set()
-    for name in filter(None, paths):
+    for name in paths:
         path = root / name
         # Scan the working copy and staged copy, including a staged file that
         # was subsequently removed or cleaned in the working tree.
@@ -73,7 +77,7 @@ def main():
     for name, category in sorted(set(problems)):
         print(f'FAIL {name}: {category}')
     if problems: raise SystemExit(1)
-    print(f'PASS: {len(scanned)} public source/index copies scanned; no recognized privileged credential pattern.')
+    print(f'PASS: {len(scanned)} tracked, staged and new source copies scanned; no recognized privileged credential pattern.')
     print('Public publishable/Firebase client keys are not private credentials. This scan does not prove key revocation or detect every secret format.')
 
 

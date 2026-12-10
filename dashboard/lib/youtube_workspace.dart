@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'studio_appearance.dart';
+import 'studio_video_card.dart';
 
 /// Owner-only RPCs enforce permission independently of this interface.
 class YoutubeWorkspace extends StatefulWidget {
@@ -200,11 +201,34 @@ class _YoutubeWorkspaceState extends State<YoutubeWorkspace> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(
-              '${channel['name']}',
-              style: Theme.of(context).textTheme.titleLarge,
+            Row(
+              children: [
+                StudioThumbnail(
+                  key: ValueKey(
+                    'studio-youtube-channel-image-${channel['id']}',
+                  ),
+                  url: channelImageUrl(channel),
+                  label: 'Channel icon for ${channel['name']}',
+                  icon: Icons.tv_outlined,
+                  width: 52,
+                  height: 52,
+                  circular: true,
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        '${channel['name']}',
+                        style: Theme.of(context).textTheme.titleLarge,
+                      ),
+                      Text('${channel['handle'] ?? ''}'),
+                    ],
+                  ),
+                ),
+              ],
             ),
-            Text('${channel['handle'] ?? ''}'),
             const SizedBox(height: 12),
             Wrap(
               spacing: 8,

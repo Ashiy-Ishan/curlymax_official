@@ -7,6 +7,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import zipfile
 from client_config import load_public_config
 from secret_scan import findings
 
@@ -17,6 +18,22 @@ def token(role):
 
 
 class ReleaseSecurityTests(unittest.TestCase):
+    def test_secret_scan_catches_new_untracked_source_files(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / 'scripts').mkdir()
+            shutil.copy2(Path(__file__).parent / 'secret_scan.py', root / 'scripts/secret_scan.py')
+            subprocess.run(['git', 'init', '-q'], cwd=root, check=True)
+            (root / 'new_file.txt').write_text('-----BEGIN ' + 'PRIVATE KEY-----\nsynthetic')
+            result = subprocess.run(
+                [sys.executable, str(root / 'scripts/secret_scan.py')],
+                capture_output=True,
+                text=True,
+            )
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn('new_file.txt: private key', result.stdout)
+            self.assertNotIn('synthetic', result.stdout)
+
     def test_privileged_jwt_detected_but_public_anon_allowed(self):
         self.assertIn('legacy service-role JWT', findings(token('service_role')))
         self.assertEqual(findings(token('anon')), [])
@@ -35,6 +52,62 @@ class ReleaseSecurityTests(unittest.TestCase):
             self.assertNotEqual(result.returncode, 0)
             self.assertEqual(archive.read_bytes(), b'previous-safe-archive')
             self.assertNotIn(token('service_role'), result.stderr)
+
+    def test_packager_excludes_raw_skill_scan_reports(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / 'scripts').mkdir()
+            raw = root / 'security/reports/raw'
+            raw.mkdir(parents=True)
+            (raw / 'inventory.json').write_text('{"local_path":"/Users/example/.aws"}')
+            for name in ('package_source.py', 'secret_scan.py'):
+                shutil.copy2(Path(__file__).parent / name, root / 'scripts' / name)
+            result = subprocess.run(
+                [sys.executable, str(root / 'scripts/package_source.py')],
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            with zipfile.ZipFile(root / 'artifacts/CURLYmax-source.zip') as archive:
+                self.assertFalse(
+                    any('security/reports/' in name for name in archive.namelist())
+                )
+
+    def test_packager_excludes_generated_kotlin_cache(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / 'scripts').mkdir()
+            cache = root / 'android/.kotlin'
+            cache.mkdir(parents=True)
+            (cache / 'machine-state.txt').write_text('/Users/example/private-work')
+            for name in ('package_source.py', 'secret_scan.py'):
+                shutil.copy2(Path(__file__).parent / name, root / 'scripts' / name)
+            result = subprocess.run(
+                [sys.executable, str(root / 'scripts/package_source.py')],
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            with zipfile.ZipFile(root / 'artifacts/CURLYmax-source.zip') as archive:
+                self.assertFalse(any('/.kotlin/' in name for name in archive.namelist()))
+
+    def test_packager_never_reads_local_skill_scanner_cache(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / 'scripts').mkdir()
+            cache = root / 'security/.tools/cache'
+            cache.mkdir(parents=True)
+            (cache / 'fixture.txt').write_text('-----BEGIN ' + 'PRIVATE KEY-----\nsynthetic')
+            for name in ('package_source.py', 'secret_scan.py'):
+                shutil.copy2(Path(__file__).parent / name, root / 'scripts' / name)
+            result = subprocess.run(
+                [sys.executable, str(root / 'scripts/package_source.py')],
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            with zipfile.ZipFile(root / 'artifacts/CURLYmax-source.zip') as archive:
+                self.assertFalse(any('/.tools/' in name for name in archive.namelist()))
 
     def test_read_only_checker_rejects_privileged_key_before_network(self):
         with tempfile.TemporaryDirectory() as directory:

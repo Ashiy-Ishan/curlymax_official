@@ -6,6 +6,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:curlymax_dashboard/main.dart';
+import 'package:curlymax_dashboard/studio_video_card.dart';
 
 void main() {
   late SupabaseClient db;
@@ -148,6 +149,145 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+  });
+  testWidgets('Quizzes show video thumbnails and filter by linked video', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1400, 1000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    responder = (request) async {
+      if (request.url.path.endsWith('is_owner')) return json(true);
+      if (request.url.path.endsWith('/videos')) {
+        return json([
+          {'id': 'v1', 'title': 'Learn Flutter', 'youtube_id': 'abcdefghijk'},
+          {'id': 'v2', 'title': 'Learn Dart', 'youtube_id': 'lmnopqrstuv'},
+        ]);
+      }
+      if (request.url.path.endsWith('/quizzes')) {
+        return json([
+          {
+            'id': 'q1',
+            'title': 'Flutter quiz',
+            'video_id': 'v1',
+            'status': 'draft',
+          },
+          {
+            'id': 'q2',
+            'title': 'Dart quiz',
+            'video_id': 'v2',
+            'status': 'published',
+          },
+        ]);
+      }
+      return json([]);
+    };
+    await open(tester);
+    await tester.tap(find.text('Quizzes').first);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('studio-quiz-card-q1')), findsOneWidget);
+    expect(find.byKey(const ValueKey('studio-quiz-card-q2')), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('studio-quiz-thumbnail-q1')),
+      findsOneWidget,
+    );
+    expect(
+      tester
+          .widget<StudioThumbnail>(
+            find.byKey(const ValueKey('studio-quiz-thumbnail-q1')),
+          )
+          .url,
+      'https://i.ytimg.com/vi/abcdefghijk/mqdefault.jpg',
+    );
+    expect(find.byTooltip('Questions for Flutter quiz'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('quiz-video-filter')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Learn Flutter').last);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('studio-quiz-card-q1')), findsOneWidget);
+    expect(find.byKey(const ValueKey('studio-quiz-card-q2')), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('quiz-video-filter')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('All videos').last);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('studio-quiz-card-q2')), findsOneWidget);
+    tester.view.physicalSize = const Size(320, 720);
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    tester.binding.platformDispatcher.textScaleFactorTestValue = 2;
+    addTearDown(
+      tester.binding.platformDispatcher.clearTextScaleFactorTestValue,
+    );
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+  });
+  testWidgets('Catalog cards show channel icons and playlist covers', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1400, 1000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    responder = (request) async {
+      if (request.url.path.endsWith('is_owner')) return json(true);
+      if (request.url.path.endsWith('/channels')) {
+        return json([
+          {
+            'id': 'c1',
+            'name': 'CURLYmax',
+            'handle': '@ashiy_ish',
+            'youtube_avatar_url': 'https://example.test/channel.png',
+          },
+        ]);
+      }
+      if (request.url.path.endsWith('/playlists')) {
+        return json([
+          {
+            'id': 'p1',
+            'title': 'Flutter playlist',
+            'channel_id': 'c1',
+            'thumbnail_url': 'https://example.test/playlist.jpg',
+          },
+        ]);
+      }
+      return json([]);
+    };
+    await open(tester);
+    expect(
+      find.byKey(const ValueKey('studio-channel-image-c1')),
+      findsOneWidget,
+    );
+    expect(
+      tester
+          .widget<StudioThumbnail>(
+            find.byKey(const ValueKey('studio-channel-image-c1')),
+          )
+          .url,
+      'https://example.test/channel.png',
+    );
+    await tester.tap(find.text('Playlists').first);
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey('studio-playlist-image-p1')),
+      findsOneWidget,
+    );
+    expect(
+      tester
+          .widget<StudioThumbnail>(
+            find.byKey(const ValueKey('studio-playlist-image-p1')),
+          )
+          .url,
+      'https://example.test/playlist.jpg',
+    );
+    await tester.tap(find.text('YouTube').first);
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey('studio-youtube-channel-image-c1')),
+      findsOneWidget,
+    );
     await tester.pumpWidget(const SizedBox());
   });
   testWidgets('Phone and Mac layouts share the announcement workflow', (

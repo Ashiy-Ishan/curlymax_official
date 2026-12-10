@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:curlymax_dashboard/main.dart';
+import 'package:curlymax_dashboard/studio_video_card.dart';
 
 void main() {
   testWidgets('Existing event time is shown in local editing format', (
@@ -88,7 +89,11 @@ void main() {
                       table: 'quizzes',
                       data: {
                         'videos': [
-                          {'id': 'v1', 'title': 'Video one'},
+                          {
+                            'id': 'v1',
+                            'title': 'Video one',
+                            'youtube_id': 'abcdefghijk',
+                          },
                         ],
                       },
                     ),
@@ -106,6 +111,10 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('Video one').last);
       await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('studio-form-video-image')),
+        findsOneWidget,
+      );
       await tester.enterText(
         find.widgetWithText(TextFormField, 'Quiz title'),
         'Which answer?',
@@ -160,7 +169,54 @@ void main() {
     await tester.enterText(icon, 'http://example.com/icon.png');
     await tester.tap(find.text('Save'));
     await tester.pump();
-    expect(find.text('Use an HTTPS image URL'), findsOneWidget);
+    expect(find.text('Use a public HTTPS image URL'), findsOneWidget);
+  });
+  testWidgets('Image URLs cannot embed credentials or custom ports', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Scaffold(
+          body: ContentForm(
+            table: 'channels',
+            row: {'name': 'CURLYmax', 'handle': '@ashiy_ish'},
+            data: {},
+          ),
+        ),
+      ),
+    );
+    final icon = find.widgetWithText(
+      TextFormField,
+      'Channel icon HTTPS URL (optional)',
+    );
+    for (final url in [
+      'https://user:password@example.com/icon.png',
+      'https://example.com:8443/icon.png',
+    ]) {
+      await tester.enterText(icon, url);
+      await tester.tap(find.text('Save'));
+      await tester.pump();
+      expect(find.text('Use a public HTTPS image URL'), findsOneWidget);
+    }
+  });
+  testWidgets('Channel image preview updates when its URL changes', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Scaffold(
+          body: ContentForm(table: 'channels', data: {}),
+        ),
+      ),
+    );
+    final image = find.byKey(const ValueKey('studio-form-channel-image'));
+    expect(image, findsNothing);
+    await tester.enterText(
+      find.widgetWithText(TextFormField, 'Channel icon HTTPS URL (optional)'),
+      'https://example.test/icon.png',
+    );
+    await tester.pump();
+    expect(image, findsOneWidget);
   });
 
   testWidgets(
@@ -198,6 +254,37 @@ void main() {
       expect(find.text('Other section'), findsNothing);
     },
   );
+  testWidgets('Video preview follows the edited YouTube link', (tester) async {
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Scaffold(
+          body: ContentForm(
+            table: 'videos',
+            row: {
+              'id': 'v1',
+              'title': 'Lesson',
+              'youtube_id': 'abcdefghijk',
+              'youtube_url': 'https://youtu.be/abcdefghijk',
+            },
+            data: {},
+          ),
+        ),
+      ),
+    );
+    await tester.enterText(
+      find.widgetWithText(TextFormField, 'YouTube URL'),
+      'https://youtu.be/lmnopqrstuv',
+    );
+    await tester.pump();
+    expect(
+      tester
+          .widget<StudioThumbnail>(
+            find.byKey(const ValueKey('studio-form-video-image')),
+          )
+          .url,
+      'https://i.ytimg.com/vi/lmnopqrstuv/mqdefault.jpg',
+    );
+  });
   testWidgets(
     'New quizzes default to draft and explain publication prerequisites',
     (tester) async {

@@ -252,6 +252,7 @@ class _StudioState extends State<Studio> with WidgetsBindingObserver {
   int selected = 0;
   int authGeneration = 0;
   String search = '';
+  String? quizVideoFilter;
   Map<String, List<RecordData>> data = {};
   List<RecordData> notifications = [];
   String get table => tables[selected];
@@ -415,11 +416,16 @@ class _StudioState extends State<Studio> with WidgetsBindingObserver {
     }
   }
 
-  String label(String t, dynamic id) {
+  RecordData? record(String t, dynamic id) {
     for (final r in data[t] ?? <RecordData>[]) {
-      if (r['id'] == id) return '${r['title'] ?? r['name']}';
+      if (r['id'] == id) return r;
     }
-    return '$id';
+    return null;
+  }
+
+  String label(String t, dynamic id) {
+    final row = record(t, id);
+    return '${row?['title'] ?? row?['name'] ?? id}';
   }
 
   Future<void> remove(RecordData row) async {
@@ -667,12 +673,19 @@ class _StudioState extends State<Studio> with WidgetsBindingObserver {
       );
     }
     final compact = MediaQuery.sizeOf(context).width < 700;
+    final videos = data['videos'] ?? <RecordData>[];
+    final selectedQuizVideo = videos.any((v) => v['id'] == quizVideoFilter)
+        ? quizVideoFilter
+        : null;
     final rows =
         (table == 'Notifications'
                 ? notifications
                 : data[table] ?? <RecordData>[])
             .where(
               (r) =>
+                  (table != 'quizzes' ||
+                      selectedQuizVideo == null ||
+                      r['video_id'] == selectedQuizVideo) &&
                   '${r['title'] ?? r['name'] ?? ''} ${r['handle'] ?? ''} ${r['status'] ?? r['state'] ?? ''}'
                       .toLowerCase()
                       .contains(search.toLowerCase()),
@@ -884,6 +897,44 @@ class _StudioState extends State<Studio> with WidgetsBindingObserver {
                               border: OutlineInputBorder(),
                             ),
                           ),
+                          if (table == 'quizzes') ...[
+                            const SizedBox(height: 12),
+                            InputDecorator(
+                              decoration: const InputDecoration(
+                                labelText: 'Filter by video',
+                                border: OutlineInputBorder(),
+                                contentPadding: EdgeInsets.symmetric(
+                                  horizontal: 12,
+                                ),
+                              ),
+                              child: DropdownButtonHideUnderline(
+                                child: DropdownButton<String>(
+                                  key: const ValueKey('quiz-video-filter'),
+                                  value: selectedQuizVideo ?? '',
+                                  isExpanded: true,
+                                  items: [
+                                    const DropdownMenuItem(
+                                      value: '',
+                                      child: Text('All videos'),
+                                    ),
+                                    for (final video in videos)
+                                      DropdownMenuItem(
+                                        value: '${video['id']}',
+                                        child: Text(
+                                          '${video['title'] ?? 'Untitled video'}',
+                                          overflow: TextOverflow.ellipsis,
+                                        ),
+                                      ),
+                                  ],
+                                  onChanged: (value) => setState(
+                                    () => quizVideoFilter = value == ''
+                                        ? null
+                                        : value,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
                           if (busy) const LinearProgressIndicator(),
                           if (error != null)
                             Padding(
@@ -910,6 +961,9 @@ class _StudioState extends State<Studio> with WidgetsBindingObserver {
                                           ? 'Loading…'
                                           : search.isNotEmpty
                                           ? 'No matches. Try another search.'
+                                          : table == 'quizzes' &&
+                                                selectedQuizVideo != null
+                                          ? 'No quizzes for this video yet.'
                                           : table == 'announcements'
                                           ? 'No announcements yet. Add one as a draft, then publish it.'
                                           : table == 'Notifications'
@@ -917,7 +971,7 @@ class _StudioState extends State<Studio> with WidgetsBindingObserver {
                                           : 'No ${navigationLabels[selected].toLowerCase()} yet. Use ${addLabels[selected]} to get started.',
                                     ),
                                   )
-                                : table == 'videos'
+                                : table == 'videos' || table == 'quizzes'
                                 ? GridView.builder(
                                     gridDelegate:
                                         SliverGridDelegateWithMaxCrossAxisExtent(
@@ -934,21 +988,33 @@ class _StudioState extends State<Studio> with WidgetsBindingObserver {
                                         ),
                                     itemCount: rows.length,
                                     itemBuilder: (_, i) {
-                                      final video = rows[i];
-                                      return StudioVideoCard(
-                                        video: video,
-                                        channel: label(
-                                          'channels',
-                                          video['channel_id'],
-                                        ),
-                                        section: label(
-                                          'sections',
-                                          video['section_id'],
-                                        ),
-                                        busy: busy,
-                                        onEdit: () => edit(video),
-                                        onDelete: () => remove(video),
-                                      );
+                                      final row = rows[i];
+                                      return table == 'videos'
+                                          ? StudioVideoCard(
+                                              video: row,
+                                              channel: label(
+                                                'channels',
+                                                row['channel_id'],
+                                              ),
+                                              section: label(
+                                                'sections',
+                                                row['section_id'],
+                                              ),
+                                              busy: busy,
+                                              onEdit: () => edit(row),
+                                              onDelete: () => remove(row),
+                                            )
+                                          : StudioQuizCard(
+                                              quiz: row,
+                                              video: record(
+                                                'videos',
+                                                row['video_id'],
+                                              ),
+                                              busy: busy,
+                                              onEdit: () => edit(row),
+                                              onQuestions: () => questions(row),
+                                              onDelete: () => remove(row),
+                                            );
                                     },
                                   )
                                 : ListView.builder(
@@ -963,7 +1029,40 @@ class _StudioState extends State<Studio> with WidgetsBindingObserver {
                                           ? '${label('channels', r['channel_id'])} · ${r['active'] == true ? 'Active' : 'Hidden'}'
                                           : table == 'channels'
                                           ? '${r['handle']} · ${r['active'] == true ? 'Active' : 'Hidden'}'
+                                          : table == 'playlists'
+                                          ? '${label('channels', r['channel_id'])} · ${r['active'] == true ? 'Active' : 'Hidden'}'
                                           : '${r['kind']} · ${r['state']} · ${r['created_at']}\n${r['detail'] ?? ''}';
+                                      final channel = table == 'sections'
+                                          ? record('channels', r['channel_id'])
+                                          : table == 'channels'
+                                          ? r
+                                          : null;
+                                      final eventVideo =
+                                          table != 'Notifications'
+                                          ? null
+                                          : r['kind'] == 'video'
+                                          ? record('videos', r['item_id'])
+                                          : record(
+                                              'videos',
+                                              record(
+                                                'quizzes',
+                                                r['item_id'],
+                                              )?['video_id'],
+                                            );
+                                      final imageUrl = channel != null
+                                          ? channelImageUrl(channel)
+                                          : table == 'playlists'
+                                          ? studioImageUrl(r['thumbnail_url'])
+                                          : eventVideo != null
+                                          ? videoImageUrl(eventVideo)
+                                          : null;
+                                      final imageKey = table == 'channels'
+                                          ? 'studio-channel-image-${r['id']}'
+                                          : table == 'sections'
+                                          ? 'studio-section-image-${r['id']}'
+                                          : table == 'playlists'
+                                          ? 'studio-playlist-image-${r['id']}'
+                                          : 'studio-alert-image-${r['id']}';
                                       return Card(
                                         child: Padding(
                                           padding: const EdgeInsets.all(16),
@@ -971,14 +1070,56 @@ class _StudioState extends State<Studio> with WidgetsBindingObserver {
                                             crossAxisAlignment:
                                                 CrossAxisAlignment.start,
                                             children: [
-                                              Text(
-                                                '${r['title'] ?? r['name']}',
-                                                style: Theme.of(
-                                                  context,
-                                                ).textTheme.titleLarge,
+                                              Row(
+                                                crossAxisAlignment:
+                                                    CrossAxisAlignment.start,
+                                                children: [
+                                                  if (channel != null ||
+                                                      table == 'playlists' ||
+                                                      imageUrl != null) ...[
+                                                    StudioThumbnail(
+                                                      key: ValueKey(imageKey),
+                                                      url: imageUrl,
+                                                      label:
+                                                          'Image for ${r['title'] ?? r['name'] ?? 'alert'}',
+                                                      icon: channel != null
+                                                          ? Icons.tv_outlined
+                                                          : table == 'playlists'
+                                                          ? Icons.playlist_play
+                                                          : Icons
+                                                                .play_arrow_rounded,
+                                                      width: channel != null
+                                                          ? 60
+                                                          : 92,
+                                                      height: channel != null
+                                                          ? 60
+                                                          : 62,
+                                                      circular: channel != null,
+                                                    ),
+                                                    const SizedBox(width: 12),
+                                                  ],
+                                                  Expanded(
+                                                    child: Column(
+                                                      crossAxisAlignment:
+                                                          CrossAxisAlignment
+                                                              .start,
+                                                      children: [
+                                                        Text(
+                                                          '${r['title'] ?? r['name']}',
+                                                          style:
+                                                              Theme.of(context)
+                                                                  .textTheme
+                                                                  .titleLarge,
+                                                        ),
+                                                        const SizedBox(
+                                                          height: 8,
+                                                        ),
+                                                        SelectableText(sub),
+                                                      ],
+                                                    ),
+                                                  ),
+                                                ],
                                               ),
-                                              const SizedBox(height: 8),
-                                              SelectableText(sub),
                                               if (table != 'Notifications')
                                                 Wrap(
                                                   spacing: 8,
@@ -1167,6 +1308,9 @@ class _ContentFormState extends State<ContentForm> {
     child: TextFormField(
       controller: fields[k],
       maxLines: lines,
+      onChanged: k == 'avatar_url' || k == 'thumbnail_url' || k == 'youtube_url'
+          ? (_) => setState(() {})
+          : null,
       decoration: InputDecoration(
         labelText: title,
         border: const OutlineInputBorder(),
@@ -1215,8 +1359,8 @@ class _ContentFormState extends State<ContentForm> {
         }
         if ((k == 'thumbnail_url' || k == 'avatar_url') &&
             (v?.isNotEmpty ?? false) &&
-            Uri.tryParse(v!)?.scheme != 'https') {
-          return 'Use an HTTPS image URL';
+            studioImageUrl(v) == null) {
+          return 'Use a public HTTPS image URL';
         }
         if (k == 'youtube_url' &&
             !RegExp(
@@ -1261,6 +1405,25 @@ class _ContentFormState extends State<ContentForm> {
   Widget build(BuildContext context) {
     final t = widget.table;
     final action = addLabels[tables.indexOf(t)];
+    final selectedVideo = (widget.data['videos'] ?? <RecordData>[])
+        .where((v) => v['id'] == video)
+        .firstOrNull;
+    final channelPreview = t == 'channels'
+        ? channelImageUrl({
+            ...?widget.row,
+            'avatar_url': fields['avatar_url']!.text.trim(),
+          })
+        : null;
+    final playlistPreview = t == 'playlists'
+        ? studioImageUrl(fields['thumbnail_url']!.text.trim())
+        : null;
+    final videoPreview = t == 'videos'
+        ? videoImageUrl(
+            fields['youtube_url']!.text.trim() == widget.row?['youtube_url']
+                ? {...?widget.row}
+                : {'youtube_url': fields['youtube_url']!.text.trim()},
+          )
+        : null;
     return AlertDialog(
       insetPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 16),
       contentPadding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
@@ -1283,6 +1446,19 @@ class _ContentFormState extends State<ContentForm> {
                     'Channel icon HTTPS URL (optional)',
                     required: false,
                   ),
+                  if (channelPreview != null)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 16),
+                      child: StudioThumbnail(
+                        key: const ValueKey('studio-form-channel-image'),
+                        url: channelPreview,
+                        label: 'Channel icon preview',
+                        icon: Icons.tv_outlined,
+                        width: 72,
+                        height: 72,
+                        circular: true,
+                      ),
+                    ),
                 ],
                 if (t == 'sections' || t == 'videos' || t == 'playlists')
                   pick(
@@ -1312,6 +1488,28 @@ class _ContentFormState extends State<ContentForm> {
                     video,
                     widget.data['videos'] ?? [],
                     (v) => setState(() => video = v),
+                  ),
+                if (t == 'quizzes' && selectedVideo != null)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 16),
+                    child: Row(
+                      children: [
+                        StudioThumbnail(
+                          key: const ValueKey('studio-form-video-image'),
+                          url: videoImageUrl(selectedVideo),
+                          label: 'Selected video thumbnail',
+                          icon: Icons.play_arrow_rounded,
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Text(
+                            '${selectedVideo['title'] ?? 'Untitled video'}',
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                 if (t == 'videos' ||
                     t == 'quizzes' ||
@@ -1398,6 +1596,16 @@ class _ContentFormState extends State<ContentForm> {
                     'Thumbnail HTTPS URL',
                     required: false,
                   ),
+                  if (playlistPreview != null)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 16),
+                      child: StudioThumbnail(
+                        key: const ValueKey('studio-form-playlist-image'),
+                        url: playlistPreview,
+                        label: 'Playlist cover preview',
+                        icon: Icons.playlist_play,
+                      ),
+                    ),
                   SwitchListTile(
                     title: const Text('Active / visible'),
                     value: active,
@@ -1406,6 +1614,16 @@ class _ContentFormState extends State<ContentForm> {
                 ],
                 if (t == 'videos') ...[
                   field('youtube_url', 'YouTube URL'),
+                  if (videoPreview != null)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 16),
+                      child: StudioThumbnail(
+                        key: const ValueKey('studio-form-video-image'),
+                        url: videoPreview,
+                        label: 'Video thumbnail preview',
+                        icon: Icons.play_arrow_rounded,
+                      ),
+                    ),
                   field(
                     'description',
                     'Description',

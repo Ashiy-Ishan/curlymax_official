@@ -21,6 +21,7 @@ node_modules/
 android/local.properties
 dashboard/android/local.properties
 android/.gradle/
+**/.kotlin/
 
 # Local credentials and public client configuration
 .env*
@@ -40,9 +41,10 @@ dashboard/config.json
 # Generated reports and local tooling state
 /artifacts/
 /graphify-out/
-/security/
+# Keep the security checks and pinned references in Git; exclude local tools and raw scans.
+/security/.tools/
+/security/reports/
 .SETUP.md
-/AGENTS.md
 supabase/.temp/
 supabase/.branches/
 

@@ -18,7 +18,11 @@ void main() {
                   context: context,
                   builder: (_) => QuizImportDialog(
                     videos: const [
-                      {'id': 'video-1', 'title': 'Test video'},
+                      {
+                        'id': 'video-1',
+                        'title': 'Test video',
+                        'youtube_id': 'abcdefghijk',
+                      },
                     ],
                     upload: (id, quiz) async {
                       selectedVideo = id;
@@ -46,6 +50,10 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('Test video').last);
       await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('studio-import-video-image')),
+        findsOneWidget,
+      );
       await tester.enterText(find.byType(TextField), quizJsonExample);
       await tester.ensureVisible(find.text('Validate JSON'));
       await tester.tap(find.text('Validate JSON'));

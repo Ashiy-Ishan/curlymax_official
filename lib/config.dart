@@ -9,7 +9,13 @@ abstract final class AppConfig {
     defaultValue: String.fromEnvironment('SUPABASE_ANON_KEY'),
   );
   static const authRedirect = 'com.curlymax.app://login-callback/';
-  static const googleWebClientId = String.fromEnvironment('GOOGLE_WEB_CLIENT_ID');
+  static bool isAuthCallback(Uri uri) =>
+      uri.scheme == 'com.curlymax.app' &&
+      uri.host == 'login-callback' &&
+      uri.path == '/';
+  static const googleWebClientId = String.fromEnvironment(
+    'GOOGLE_WEB_CLIENT_ID',
+  );
   static const privacyPolicyUrl = String.fromEnvironment(
     'PRIVACY_POLICY_URL',
     defaultValue:

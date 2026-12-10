@@ -485,32 +485,35 @@ class Store extends ChangeNotifier {
   }
 
   Future<List<RecordData>> questions(String quiz) async {
-    _requireSignIn();
-    return List<RecordData>.from(
-      await db
-          .from('questions')
-          .select('id,prompt,options,position')
-          .eq('quiz_id', quiz)
-          .order('position')
-          .timeout(const Duration(seconds: 20)),
+    return _privateQuizRequest(
+      () async => List<RecordData>.from(
+        await db
+            .from('questions')
+            .select('id,prompt,options,position')
+            .eq('quiz_id', quiz)
+            .order('position')
+            .timeout(const Duration(seconds: 20)),
+      ),
     );
   }
 
   Future<RecordData> submit(String quiz, Map<String, int> answers) async {
-    _requireSignIn();
-    return Map<String, dynamic>.from(
-      await db
-          .rpc('submit_quiz', params: {'quiz': quiz, 'answers': answers})
-          .timeout(const Duration(seconds: 20)),
+    return _privateQuizRequest(
+      () async => Map<String, dynamic>.from(
+        await db
+            .rpc('submit_quiz', params: {'quiz': quiz, 'answers': answers})
+            .timeout(const Duration(seconds: 20)),
+      ),
     );
   }
 
   Future<RecordData> startQuizRun(String quiz) async {
-    _requireSignIn();
-    return Map<String, dynamic>.from(
-      await db
-          .rpc('start_quiz_run', params: {'quiz': quiz})
-          .timeout(const Duration(seconds: 20)),
+    return _privateQuizRequest(
+      () async => Map<String, dynamic>.from(
+        await db
+            .rpc('start_quiz_run', params: {'quiz': quiz})
+            .timeout(const Duration(seconds: 20)),
+      ),
     );
   }
 
@@ -519,15 +522,26 @@ class Store extends ChangeNotifier {
     String question,
     int choice,
   ) async {
-    _requireSignIn();
-    return Map<String, dynamic>.from(
-      await db
-          .rpc(
-            'answer_quiz_question',
-            params: {'run_id': run, 'question': question, 'choice': choice},
-          )
-          .timeout(const Duration(seconds: 20)),
+    return _privateQuizRequest(
+      () async => Map<String, dynamic>.from(
+        await db
+            .rpc(
+              'answer_quiz_question',
+              params: {'run_id': run, 'question': question, 'choice': choice},
+            )
+            .timeout(const Duration(seconds: 20)),
+      ),
     );
+  }
+
+  Future<T> _privateQuizRequest<T>(Future<T> Function() request) async {
+    _requireSignIn();
+    final identity = db.auth.currentUser!.id;
+    final result = await request();
+    if (disposed || db.auth.currentUser?.id != identity) {
+      throw StateError('Account changed. Reopen your private data.');
+    }
+    return result;
   }
 
   Future<List<RecordData>> attempts() async {

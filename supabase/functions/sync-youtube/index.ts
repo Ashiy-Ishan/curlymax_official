@@ -65,7 +65,7 @@ Deno.serve(async (request) => {
     } catch (error) {
       // Only locally generated safe messages are used; never log provider body,
       // URL (which contains API key), raw fetch errors, credentials, or JWTs.
-      const safeMessages = new Set(['YouTube quota or access denied', 'YouTube temporarily unavailable', 'YouTube channel not found', 'YouTube catalog exceeds supported import size', 'YouTube request budget exceeded', 'YouTube response invalid', 'Catalog validation or database commit failed']);
+      const safeMessages = new Set(['YouTube quota or access denied', 'YouTube temporarily unavailable', 'YouTube channel not found', 'YouTube catalog exceeds supported import size', 'YouTube request budget exceeded', 'YouTube response invalid', 'YouTube response too large', 'Catalog validation or database commit failed']);
       const message = error instanceof Error && safeMessages.has(error.message) ? error.message : 'YouTube sync failed; retry later';
       await db.rpc('sync_youtube_fail', { target: channelId, token, message });
       results.push({ channel_id: channelId, error: message });

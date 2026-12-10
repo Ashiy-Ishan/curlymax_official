@@ -9,6 +9,9 @@ root = Path(__file__).resolve().parents[1]
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument('--with-database', action='store_true')
 args = parser.parse_args()
+node_tests = sorted((root / 'test').glob('*_test.mjs')) + sorted(
+    (root / 'supabase/functions').rglob('*.test.mjs')
+)
 commands = [
     ([sys.executable, 'scripts/secret_scan.py'], root),
     ([sys.executable, 'security/verify_integrity.py'], root),
@@ -22,7 +25,7 @@ commands = [
     (['flutter', 'test', '--reporter', 'expanded'], root),
     (['flutter', 'analyze'], root / 'dashboard'),
     (['flutter', 'test', '--reporter', 'expanded'], root / 'dashboard'),
-    (['node', '--experimental-strip-types', '--test'] + [str(p.relative_to(root)) for p in sorted((root / 'test').glob('*_test.mjs'))], root),
+    (['node', '--experimental-strip-types', '--test'] + [str(p.relative_to(root)) for p in node_tests], root),
 ]
 for script in ('test_security_scripts.py', 'test_release_security.py', 'test_youtube_setup.py'):
     commands.append(([sys.executable, 'scripts/' + script], root))

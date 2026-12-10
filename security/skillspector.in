@@ -1,0 +1,3 @@
+# Official NVIDIA SkillSpector CLI, pinned to the reviewed PyPI release.
+# Wheel SHA-256: ad3e91a23830434d798cba46d3cf7b431990f64e6b7397939713305e55da1332
+skillspector==2.13.8

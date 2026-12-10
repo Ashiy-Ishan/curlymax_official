@@ -30,6 +30,9 @@ Future<void> main() async {
       await Supabase.initialize(
         url: AppConfig.supabaseUrl,
         anonKey: AppConfig.supabaseKey,
+        authOptions: FlutterAuthClientOptions(
+          detectSessionInUriPredicate: AppConfig.isAuthCallback,
+        ),
       );
     } catch (_) {
       configError =

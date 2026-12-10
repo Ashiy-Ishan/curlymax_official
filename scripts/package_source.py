@@ -8,7 +8,7 @@ import tempfile
 from secret_scan import findings
 root=Path(__file__).resolve().parents[1]
 output=root/'artifacts/CURLYmax-source.zip'
-skip_dirs={'.git','.dart_tool','.idea','.gradle','.cxx','build','.temp','.branches','.vscode','.aws','.agents','.codex','__pycache__','.signing'}
+skip_dirs={'.git','.dart_tool','.idea','.gradle','.kotlin','.cxx','build','.temp','.branches','.vscode','.aws','.agents','.codex','.tools','__pycache__','.signing'}
 reports={'quiz-feedback-analyze.txt','quiz-feedback-tests.txt','quiz-feedback-backend.txt','quiz-feedback-android-build.txt','quiz-dashboard-analyze.txt','quiz-dashboard-tests.txt','quiz-feedback-verification.txt','live-flutter-analyze.txt','live-flutter-tests.txt','live-backend-verification.txt','live-sdk-verification.txt','live-android-build.txt','live-apk-signature.txt','live-apk-manifest.txt','live-android-verification.txt'}
 reports.update({'catalog-flutter-analyze.txt','catalog-flutter-tests.txt','catalog-worker-tests.txt','catalog-live-backend.txt','catalog-android-build.txt','catalog-verification.txt','studio-verification.txt'})
 output.parent.mkdir(exist_ok=True)
@@ -17,7 +17,7 @@ with tempfile.TemporaryDirectory(dir=output.parent) as staging:
  with zipfile.ZipFile(Path(staging)/'source.zip','w',zipfile.ZIP_DEFLATED) as archive:
     for path in sorted(root.rglob('*')):
         relative=path.relative_to(root)
-        if path.is_symlink() or not path.is_file() or any(part in skip_dirs for part in relative.parts): continue
+        if path.is_symlink() or not path.is_file() or any(part in skip_dirs for part in relative.parts) or relative.parts[:2] == ('security', 'reports'): continue
         if not path.resolve().is_relative_to(root.resolve()): continue
         if path.name in {'.DS_Store','.flutter-plugins-dependencies'}: continue
         if path.name in {'local.properties','key.properties'} and 'android' in relative.parts: continue

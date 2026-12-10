@@ -22,7 +22,26 @@ export async function fetchCatalog(apiKey: string, channelId: string | null, han
     catch { throw new Error('YouTube temporarily unavailable'); }
     if (!response.ok) throw new Error(response.status === 403 || response.status === 401 ? 'YouTube quota or access denied' : 'YouTube temporarily unavailable');
     let body: Item;
-    try { body = await response.json(); } catch { throw new Error('YouTube response invalid'); }
+    try {
+      const reader = response.body?.getReader();
+      if (!reader) throw new Error('Missing response body');
+      const decoder = new TextDecoder();
+      let text = '', bytes = 0;
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        bytes += value.byteLength;
+        if (bytes > 4 * 1024 * 1024) {
+          await reader.cancel();
+          throw new Error('YouTube response too large');
+        }
+        text += decoder.decode(value, { stream: true });
+      }
+      body = JSON.parse(text + decoder.decode());
+    } catch (error) {
+      if (error instanceof Error && error.message === 'YouTube response too large') throw error;
+      throw new Error('YouTube response invalid');
+    }
     if (!Array.isArray(body.items)) throw new Error('YouTube response invalid');
     return body;
   }

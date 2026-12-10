@@ -41,8 +41,22 @@ export function createDeleteAccountHandler(dependencies: Dependencies) {
       if (signedInAt === null || !Number.isFinite(signedInAt) || signedInAt > now + 60_000 || now - signedInAt > 15 * 60_000) {
         return reply({ error: 'Sign out and sign in again before deleting your account.', code: 'recent_sign_in_required' }, 403);
       }
-      const text = await request.text();
-      if (text.length > 1024) return reply({ error: 'Request too large' }, 413);
+      const reader = request.body?.getReader();
+      const decoder = new TextDecoder();
+      let text = '', bytes = 0;
+      if (reader) {
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          bytes += value.byteLength;
+          if (bytes > 1024) {
+            await reader.cancel();
+            return reply({ error: 'Request too large' }, 413);
+          }
+          text += decoder.decode(value, { stream: true });
+        }
+      }
+      text += decoder.decode();
       let body;
       try { body = JSON.parse(text); } catch { return reply({ error: 'Confirm deletion' }, 400); }
       if (!body || Array.isArray(body) || typeof body !== 'object' ||
